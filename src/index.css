@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+:root {
+  /* Official PetNest Brand Palette (Deep Petrol Teal + Sunset Tangerine Orange) */
+  --petnest-teal-deep: #032635;
+  --petnest-teal: #05384b;
+  --petnest-teal-soft: #094f68;
+  --petnest-teal-accent: #0a5c75;
+  --petnest-teal-hover: #07465a;
+  --petnest-teal-tint: #eaf4f7;
+  --petnest-teal-mist: #7ec8dc;
+
+  --petnest-orange: #ea580c;
+  --petnest-orange-bright: #f97316;
+  --petnest-orange-hover: #c84a08;
+  --petnest-orange-tint: #fff3e8;
+  --petnest-orange-soft: #ffb347;
+
+  /* Backwards-compatible brand token aliases mapped to the official PetNest aesthetic */
+  --petnest-navy: var(--petnest-teal);
+  --petnest-navy-soft: var(--petnest-teal-soft);
+  --petnest-emerald: var(--petnest-teal-accent);
+  --petnest-emerald-hover: var(--petnest-teal-hover);
+  --petnest-emerald-tint: var(--petnest-teal-tint);
+  --petnest-emerald-mint: var(--petnest-teal-mist);
+  --petnest-gold: var(--petnest-orange);
+  --petnest-gold-soft: var(--petnest-orange-soft);
+
+  /* Clean Warm Ivory & Coastal Slate Neutrals */
+  --petnest-cream: #faf9f6;
+  --petnest-surface: #ffffff;
+  --petnest-surface-muted: #f1f4f5;
+  --petnest-border: #dfe6e9;
+  --petnest-border-strong: #c5d1d7;
+  --petnest-ink: #0b2532;
+  --petnest-muted: #4f6572;
+
+  /* Semantic Status Colors */
+  --petnest-verified: #157347;
+  --petnest-verified-tint: #ecfdf3;
+  --petnest-amber: #b45309;
+  --petnest-crimson: #b91c1c;
+
+  /* shadcn/ui semantic token aliases */
+  --background: var(--petnest-cream);
+  --foreground: var(--petnest-ink);
+  --card: var(--petnest-surface);
+  --card-foreground: var(--petnest-ink);
+  --primary: var(--petnest-teal-accent);
+  --primary-foreground: #ffffff;
+  --secondary: var(--petnest-teal);
+  --secondary-foreground: var(--petnest-cream);
+  --muted: var(--petnest-surface-muted);
+  --muted-foreground: var(--petnest-muted);
+  --accent: var(--petnest-orange-tint);
+  --accent-foreground: var(--petnest-orange-hover);
+  --destructive: var(--petnest-crimson);
+  --destructive-foreground: #ffffff;
+  --border: var(--petnest-border);
+  --input: var(--petnest-border-strong);
+  --ring: var(--petnest-orange);
+  --radius: 0.5rem;
+}
+
+@layer base {
+  html {
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    background-color: var(--petnest-cream);
+    color: var(--petnest-ink);
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background-color: #ffe4cc;
+    color: var(--petnest-teal);
+  }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: "Fraunces", Georgia, serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--petnest-orange);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  /* Official PetNest Editorial Gradient: Deep Petrol Teal → Ocean Teal → Sunset Orange */
+  .text-gradient-editorial,
+  .text-gradient-brand {
+    background-image: linear-gradient(120deg, var(--petnest-teal) 0%, var(--petnest-teal-accent) 52%, var(--petnest-orange) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Dark-surface Hero Gradient: Crisp White → Warm Sunlit Amber → Official PetNest Orange */
+  .text-gradient-hero {
+    background-image: linear-gradient(115deg, #ffffff 0%, #ffd599 48%, #ff8a1f 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Warm Sunset Accent Gradient */
+  .text-gradient-savanna {
+    background-image: linear-gradient(120deg, var(--petnest-orange-hover) 0%, var(--petnest-orange-bright) 58%, var(--petnest-orange-soft) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

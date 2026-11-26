@@ -1,0 +1,23 @@
+{
+  "name": "PetNest Zimbabwe — Where Pets Find Their Home",
+  "short_name": "PetNest",
+  "description": "Discover, adopt, buy, rehome, and temporarily foster pets across Zimbabwe with verified breeders, animal shelters, and trusted pet care providers.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#05384B",
+  "icons": [
+    {
+      "src": "/assets/aistudio/android-chrome-192x192_e61ddd45.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/aistudio/android-chrome-512x512_860662e0.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

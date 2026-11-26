@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PetNest Zimbabwe — Where Pets Find Their Home</title>
+    <meta
+      name="description"
+      content="Discover, adopt, buy, rehome, and temporarily foster pets across Zimbabwe. Connect with verified breeders, animal shelters, and trusted pet services on PetNest."
+    />
+    <meta property="og:site_name" content="PetNest" />
+    <meta property="og:title" content="PetNest Zimbabwe — Where Pets Find Their Home" />
+    <meta
+      property="og:description"
+      content="Zimbabwe's trusted pet marketplace connecting families with responsible breeders, shelters, and verified veterinary and pet care providers."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/assets/aistudio/favicon-512x512_860662e0.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PetNest Zimbabwe — Where Pets Find Their Home" />
+    <meta
+      name="twitter:description"
+      content="Adopt, buy, rehome, and care for pets safely across Harare, Bulawayo, Mutare, and nationwide on PetNest."
+    />
+    <meta name="twitter:image" content="/assets/aistudio/favicon-512x512_860662e0.png" />
+    <meta name="theme-color" content="#05384B" />
+    <link rel="preload" as="image" href="/assets/aistudio/favicon-256x256_47f5253c.png" />
+    <link rel="preload" as="image" href="/assets/aistudio/petnest-wordmark_f8c9a5c9.svg" />
+    <link rel="icon" type="image/svg+xml" href="/assets/aistudio/petnest-icon_7527d8eb.svg" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/assets/aistudio/favicon-16x16_34acf8f2.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/aistudio/favicon-32x32_c788fea3.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/assets/aistudio/favicon-48x48_699457f9.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/assets/aistudio/favicon-64x64_6e3e9954.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/assets/aistudio/favicon-96x96_14435f03.png" />
+    <link rel="icon" type="image/png" sizes="128x128" href="/assets/aistudio/favicon-128x128_ac2b8025.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/aistudio/favicon-192x192_e61ddd45.png" />
+    <link rel="icon" type="image/png" sizes="256x256" href="/assets/aistudio/favicon-256x256_47f5253c.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/assets/aistudio/favicon-512x512_860662e0.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/aistudio/apple-touch-icon_70257ed6.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style id="petnest-preloader-styles">
+      #petnest-preloader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(circle at 50% 38%, #084d66 0%, #05384b 48%, #032330 100%);
+        color: #faf9f6;
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+        opacity: 1;
+        transform: scale(1);
+        transition: opacity 340ms cubic-bezier(0.16, 1, 0.3, 1), transform 340ms cubic-bezier(0.16, 1, 0.3, 1);
+        overflow: hidden;
+      }
+      #petnest-preloader.pn-hidden {
+        opacity: 0;
+        transform: scale(1.02);
+        pointer-events: none;
+      }
+      .pn-glow {
+        position: absolute;
+        width: 340px;
+        height: 340px;
+        border-radius: 9999px;
+        background: radial-gradient(circle, rgba(249, 115, 22, 0.22) 0%, rgba(249, 115, 22, 0) 70%);
+        pointer-events: none;
+        animation: pnGlowBreath 2.6s ease-in-out infinite;
+      }
+      .pn-stack {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+      .pn-emblem-wrap {
+        position: relative;
+        width: 112px;
+        height: 112px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .pn-ring {
+        position: absolute;
+        inset: 0;
+        border-radius: 9999px;
+        border: 2.5px solid rgba(126, 200, 220, 0.2);
+        border-top-color: #f97316;
+        border-right-color: #ffb347;
+        animation: pnSpin 1.15s cubic-bezier(0.55, 0.2, 0.45, 0.85) infinite;
+      }
+      .pn-ring-inner {
+        position: absolute;
+        inset: 7px;
+        border-radius: 9999px;
+        border: 1.5px solid rgba(255, 255, 255, 0.12);
+        border-bottom-color: #7ec8dc;
+        animation: pnSpinReverse 2.2s linear infinite;
+      }
+      .pn-medallion {
+        width: 84px;
+        height: 84px;
+        border-radius: 22px;
+        background: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px;
+        box-shadow: 0 14px 36px rgba(2, 22, 31, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.28);
+        animation: pnFloat 2.4s ease-in-out infinite;
+      }
+      .pn-medallion img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .pn-wordmark-card {
+        margin-top: 22px;
+        padding: 8px 18px;
+        border-radius: 14px;
+        background: #ffffff;
+        box-shadow: 0 10px 28px rgba(2, 22, 31, 0.3);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .pn-wordmark-card img {
+        height: 44px;
+        width: auto;
+        max-width: 190px;
+        object-fit: contain;
+        display: block;
+      }
+      .pn-bar-track {
+        margin-top: 22px;
+        width: 168px;
+        height: 4px;
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.14);
+        overflow: hidden;
+      }
+      .pn-bar-fill {
+        width: 55%;
+        height: 100%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #ea580c 0%, #ffb347 65%, #7ec8dc 100%);
+        animation: pnSlide 1.25s ease-in-out infinite;
+      }
+      .pn-subtitle {
+        margin: 14px 0 0;
+        font-size: 12.5px;
+        letter-spacing: 0.02em;
+        color: #c6dce4;
+      }
+      .pn-recovery {
+        display: none;
+        margin-top: 20px;
+        max-width: 300px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+      }
+      .pn-recovery p {
+        margin: 0 0 10px;
+        font-size: 13px;
+        line-height: 1.45;
+        color: #f1f5f9;
+      }
+      .pn-recovery button {
+        border: 0;
+        border-radius: 8px;
+        background: linear-gradient(90deg, #f27112 0%, #da5304 100%);
+        color: #ffffff;
+        font-weight: 600;
+        font-size: 13px;
+        padding: 9px 18px;
+        cursor: pointer;
+      }
+      @keyframes pnSpin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes pnSpinReverse {
+        to { transform: rotate(-360deg); }
+      }
+      @keyframes pnFloat {
+        0%, 100% { transform: translateY(0) scale(1); }
+        50% { transform: translateY(-3px) scale(1.025); }
+      }
+      @keyframes pnGlowBreath {
+        0%, 100% { transform: scale(0.95); opacity: 0.75; }
+        50% { transform: scale(1.08); opacity: 1; }
+      }
+      @keyframes pnSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(210%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pn-ring, .pn-ring-inner, .pn-medallion, .pn-glow, .pn-bar-fill {
+          animation: none !important;
+        }
+        .pn-bar-fill {
+          width: 100%;
+        }
+      }
+    </style>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "PetNest",
+        "alternateName": "PetNest Zimbabwe",
+        "logo": "/assets/aistudio/favicon-512x512_860662e0.png",
+        "description": "Where Pets Find Their Home — Zimbabwe's trusted marketplace for pet adoption, verified breeders, shelters, and pet care services.",
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": "/pets?q={search_term_string}",
+          "query-input": "required name=search_term_string"
+        }
+      }
+    </script>
+  </head>
+  <body class="bg-[#FAF9F6] text-[#0B2532] antialiased selection:bg-[#F26D0D]/15 selection:text-[#05384B]">
+    <!-- Immediate PetNest Official Logo Preloader (eliminates white flash while JS loads) -->
+    <div id="petnest-preloader" role="status" aria-live="polite" aria-label="Loading PetNest Zimbabwe">
+      <div class="pn-glow" aria-hidden="true"></div>
+      <div class="pn-stack">
+        <div class="pn-emblem-wrap" aria-hidden="true">
+          <div class="pn-ring"></div>
+          <div class="pn-ring-inner"></div>
+          <div class="pn-medallion">
+            <img
+              src="/assets/aistudio/favicon-256x256_47f5253c.png"
+              alt="PetNest emblem"
+              width="64"
+              height="64"
+              decoding="sync"
+            />
+          </div>
+        </div>
+
+        <div class="pn-wordmark-card">
+          <img
+            src="/assets/aistudio/petnest-wordmark_f8c9a5c9.svg"
+            alt="PetNest — Where Pets Find Their Home"
+            height="44"
+          />
+        </div>
+
+        <div class="pn-bar-track" aria-hidden="true">
+          <div class="pn-bar-fill"></div>
+        </div>
+        <p class="pn-subtitle">Zimbabwe’s Trusted Pet Marketplace</p>
+
+        <div id="petnest-boot-recovery" class="pn-recovery">
+          <p id="petnest-boot-msg">Taking longer than expected on this connection. Tap below to reload PetNest.</p>
+          <button type="button" onclick="window.location.reload()">Reload PetNest</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="root"></div>
+
+    <script>
+      (function () {
+        var startedAt = Date.now();
+        var dismissed = false;
+        window.__PETNEST_BOOT_START__ = startedAt;
+
+        function showRecovery(reason) {
+          if (dismissed) return;
+          var box = document.getElementById('petnest-boot-recovery');
+          var msg = document.getElementById('petnest-boot-msg');
+          if (box) box.style.display = 'block';
+          if (msg && reason) msg.textContent = reason;
+        }
+
+        window.__PETNEST_HIDE_PRELOADER__ = function () {
+          if (dismissed) return;
+          dismissed = true;
+          var el = document.getElementById('petnest-preloader');
+          if (!el) return;
+          el.classList.add('pn-hidden');
+          setTimeout(function () {
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+            var st = document.getElementById('petnest-preloader-styles');
+            if (st && st.parentNode) st.parentNode.removeChild(st);
+          }, 380);
+        };
+
+        window.addEventListener('error', function (ev) {
+          if (!dismissed && ev && ev.message) {
+            showRecovery('We encountered a loading issue. Tap reload to open PetNest.');
+          }
+        });
+
+        setTimeout(function () {
+          if (!dismissed) {
+            showRecovery('Slow network detected. Tap below to refresh PetNest Zimbabwe.');
+          }
+        }, 12000);
+      })();
+    </script>
+
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

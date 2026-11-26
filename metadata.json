@@ -1,0 +1,6 @@
+{
+  "name": "PetNest — Where Pets Find Their Home",
+  "description": "Zimbabwe's trusted mobile-first pet marketplace for discovering, adopting, buying, rehoming, and temporarily fostering pets, verified breeders, shelters, and pet care services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
