@@ -45,6 +45,12 @@ const ServicesDirectoryPage = lazy(() =>
 const ServiceProviderProfilePage = lazy(() =>
   import('@/src/pages/public/DirectoryPages').then((m) => ({ default: m.ServiceProviderProfilePage }))
 );
+const HolidayCareDirectoryPage = lazy(() =>
+  import('@/src/pages/public/HolidayCarePage').then((m) => ({ default: m.HolidayCareDirectoryPage }))
+);
+const HolidayHostDetailPage = lazy(() =>
+  import('@/src/pages/public/HolidayCarePage').then((m) => ({ default: m.HolidayHostDetailPage }))
+);
 
 const PricingPage = lazy(() =>
   import('@/src/pages/public/PricingAndStaticPages').then((m) => ({ default: m.PricingPage }))
@@ -137,6 +143,9 @@ const DashboardNotificationsPage = lazy(() =>
 );
 const ListingWizardPage = lazy(() =>
   import('@/src/pages/dashboard/ListingWizardPage').then((m) => ({ default: m.ListingWizardPage }))
+);
+const DashboardHolidayCarePage = lazy(() =>
+  import('@/src/pages/dashboard/DashboardHolidayCarePage').then((m) => ({ default: m.DashboardHolidayCarePage }))
 );
 
 const AdminOverviewPage = lazy(() =>
@@ -234,6 +243,9 @@ export default function App() {
                   <Route path="/services/:category" element={<ServicesDirectoryPage />} />
                   <Route path="/services/:category/:slug" element={<ServiceProviderProfilePage />} />
 
+                  <Route path="/holiday-care" element={<HolidayCareDirectoryPage />} />
+                  <Route path="/holiday-care/:slug" element={<HolidayHostDetailPage />} />
+
                   <Route path="/pricing" element={<PricingPage />} />
 
                   {/* Static & Editable CMS Legal Pages */}
@@ -274,6 +286,7 @@ export default function App() {
                   <Route path="inbox/:threadId" element={<DashboardInboxPage />} />
                   <Route path="enquiries" element={<DashboardEnquiriesPage />} />
                   <Route path="applications" element={<DashboardApplicationsPage />} />
+                  <Route path="holiday-care" element={<DashboardHolidayCarePage />} />
                   <Route path="favourites" element={<DashboardFavouritesPage />} />
                   <Route path="saved-searches" element={<DashboardSavedSearchesPage />} />
                   <Route path="subscription" element={<DashboardSubscriptionPage />} />

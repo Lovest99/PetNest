@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
+  CalendarDays,
   ChevronDown,
   LayoutDashboard,
   LogOut,
@@ -32,10 +33,10 @@ import { useAppStore } from '@/src/store/useAppStore';
 const PRIMARY_NAV = [
   { label: 'Adopt', to: '/pets?purpose=adoption' },
   { label: 'Buy', to: '/pets?purpose=sale' },
+  { label: 'Holiday Care', to: '/holiday-care' },
   { label: 'Breeders', to: '/breeders' },
   { label: 'Shelters', to: '/shelters' },
   { label: 'Services', to: '/services' },
-  { label: 'Temp Care', to: '/pets?purpose=temporary_care' },
   { label: 'Pricing', to: '/pricing' },
 ];
 
@@ -164,6 +165,10 @@ export function PublicLayout() {
                       <LayoutDashboard className="h-4 w-4 text-[#0A5C75]" />
                       Dashboard
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => navigate('/dashboard/holiday-care')}>
+                      <CalendarDays className="h-4 w-4 text-[#0A5C75]" />
+                      Holiday Care Bookings
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => navigate('/dashboard/inbox')}>
                       <Bell className="h-4 w-4 text-[#EA580C]" />
                       Inbox & Enquiries
@@ -215,8 +220,9 @@ export function PublicLayout() {
             { label: 'Home', to: '/' },
             { label: 'Adopt a Pet', to: '/pets?purpose=adoption' },
             { label: 'Buy a Pet', to: '/pets?purpose=sale' },
+            { label: 'Holiday Pet Care (Travel Sitting)', to: '/holiday-care' },
             { label: 'Rehoming', to: '/pets?purpose=rehoming' },
-            { label: 'Temporary Care (MVP)', to: '/pets?purpose=temporary_care' },
+            { label: 'Temporary Foster Care', to: '/pets?purpose=temporary_care' },
             { label: 'Verified Breeders', to: '/breeders' },
             { label: 'Animal Shelters', to: '/shelters' },
             { label: 'Pet Services', to: '/services' },
@@ -349,8 +355,9 @@ export function PublicLayout() {
               <ul className="mt-3 space-y-2.5 text-sm text-[#B4CED8]">
                 <li><Link to="/pets?purpose=adoption" className="hover:text-[#FFB347] transition-colors">Adopt a Pet</Link></li>
                 <li><Link to="/pets?purpose=sale" className="hover:text-[#FFB347] transition-colors">Buy a Pet</Link></li>
+                <li><Link to="/holiday-care" className="hover:text-[#FFB347] transition-colors">Holiday Pet Care</Link></li>
                 <li><Link to="/pets?purpose=rehoming" className="hover:text-[#FFB347] transition-colors">Responsible Rehoming</Link></li>
-                <li><Link to="/pets?purpose=temporary_care" className="hover:text-[#FFB347] transition-colors">Temporary Care (MVP)</Link></li>
+                <li><Link to="/pets?purpose=temporary_care" className="hover:text-[#FFB347] transition-colors">Temporary Foster Care</Link></li>
                 <li><Link to="/breeders" className="hover:text-[#FFB347] transition-colors">Breeders Directory</Link></li>
                 <li><Link to="/shelters" className="hover:text-[#FFB347] transition-colors">Animal Shelters</Link></li>
                 <li><Link to="/services" className="hover:text-[#FFB347] transition-colors">Pet Services</Link></li>

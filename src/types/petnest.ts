@@ -458,3 +458,119 @@ export interface PaginatedResponse<T> {
   pageSize: number;
   totalPages: number;
 }
+
+export type HolidayCareMode = 'host_home' | 'owner_home';
+
+export type HolidayFoodArrangement =
+  | 'owner_supplies_all'
+  | 'owner_buys_budget'
+  | 'host_supplies_billed';
+
+export type HolidayBookingStatus =
+  | 'pending_host'
+  | 'accepted'
+  | 'active_stay'
+  | 'returned'
+  | 'declined'
+  | 'cancelled';
+
+export interface HolidayHost {
+  id: string;
+  userId: string;
+  slug: string;
+  hostName: string;
+  headline: string;
+  bio: string;
+  city: string;
+  suburb: string;
+  verified: boolean;
+  foundingMember?: boolean;
+  responseTimeLabel: string;
+  acceptedSpecies: string[];
+  acceptedSizes: PetSize[];
+  careModes: HolidayCareMode[];
+  dailyRateUsd: number;
+  weeklyRateUsd: number;
+  monthlyRateUsd: number;
+  foodPolicy: 'owner_provides_food' | 'host_can_supply_extra' | 'both';
+  homeFeatures: {
+    fencedYard: boolean;
+    indoorSleeping: boolean;
+    noOtherPets: boolean;
+    worksFromHome: boolean;
+    ownPetsSummary: string;
+    maxPetsAtOnce: number;
+  };
+  minDays: number;
+  maxDays: number;
+  availableNow: boolean;
+  yearsExperience: number;
+  completedStays: number;
+  rating: number;
+  coverImage: string;
+  galleryImages: string[];
+  whatsappNumber?: string;
+  phoneNumber?: string;
+  createdAt: string;
+}
+
+export interface HolidayDailyUpdate {
+  id: string;
+  authorId: string;
+  authorName: string;
+  date: string;
+  mood: 'happy' | 'settled' | 'playful' | 'resting';
+  ateWell: boolean;
+  walked: boolean;
+  note: string;
+}
+
+export interface HolidayBooking {
+  id: string;
+  bookingRef: string;
+  hostId: string;
+  hostSlug: string;
+  hostUserId: string;
+  hostName: string;
+  hostCity: string;
+  hostSuburb: string;
+  hostPhoto: string;
+  hostPhone?: string;
+  ownerId: string;
+  ownerName: string;
+  ownerPhone: string;
+  careMode: HolidayCareMode;
+  petName: string;
+  petSpecies: string;
+  petBreed: string;
+  petAgeLabel: string;
+  petSize: PetSize;
+  vaccinatedConfirmed: boolean;
+  checkInDate: string;
+  checkOutDate: string;
+  durationDays: number;
+  pricingTierApplied: 'daily' | 'weekly' | 'monthly';
+  agreedTotalUsd: number;
+  foodArrangement: HolidayFoodArrangement;
+  foodDetails: string;
+  feedingSchedule: string;
+  careInstructions: string;
+  vetClinicName: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  paymentStatus: 'unpaid' | 'paid' | 'refunded';
+  paymentMethod?: string;
+  receiptNumber?: string;
+  status: HolidayBookingStatus;
+  checkInConfirmedAt?: string;
+  returnedConfirmedAt?: string;
+  dailyUpdates: HolidayDailyUpdate[];
+  ownerReview?: {
+    rating: number;
+    comment: string;
+    createdAt: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+

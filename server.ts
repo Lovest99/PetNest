@@ -18,9 +18,14 @@ import { appendAudit, calcAgeBand, getDb, IMAGES, saveDb, stripPrivateUser } fro
 import type {
   AdoptionApplication,
   BreederSummary,
+  HolidayBooking,
+  HolidayCareMode,
+  HolidayFoodArrangement,
+  HolidayHost,
   ListingPurpose,
   ListingStatus,
   PetListing,
+  PetSize,
   ServiceProviderSummary,
   ShelterSummary,
   UserRole,
@@ -1296,6 +1301,528 @@ app.post('/api/temp-care/:listingId/agreement', requireAuth, (req: AuthedRequest
   listing.updatedAt = new Date().toISOString();
   saveDb(db);
   return res.json({ listing });
+});
+
+// ============================================================================
+// HOLIDAY PET CARE (HOME BOARDING & HOLIDAY SITTING)
+// ============================================================================
+
+function computeHolidayStayQuote(
+  host: Pick<HolidayHost, 'dailyRateUsd' | 'weeklyRateUsd' | 'monthlyRateUsd'>,
+  durationDays: number
+): { pricingTierApplied: 'daily' | 'weekly' | 'monthly'; totalUsd: number } {
+  const days = Math.max(1, Math.min(180, Math.round(durationDays)));
+  if (days >= 28) {
+    return {
+      pricingTierApplied: 'monthly',
+      totalUsd: Math.max(1, Math.round((host.monthlyRateUsd / 30) * days)),
+    };
+  }
+  if (days >= 7) {
+    return {
+      pricingTierApplied: 'weekly',
+      totalUsd: Math.max(1, Math.round((host.weeklyRateUsd / 7) * days)),
+    };
+  }
+  return {
+    pricingTierApplied: 'daily',
+    totalUsd: Math.max(1, Math.round(host.dailyRateUsd * days)),
+  };
+}
+
+app.get('/api/holiday-care/hosts', (req: Request, res: Response) => {
+  const db = getDb();
+  const {
+    q = '',
+    city = '',
+    species = '',
+    careMode = '',
+    maxDailyRate = '',
+    verifiedOnly = '',
+    durationDays = '',
+  } = req.query as Record<string, string>;
+
+  let items = db.holidayHosts.filter((h) => h.availableNow);
+
+  if (q.trim()) {
+    const term = q.trim().toLowerCase();
+    items = items.filter(
+      (h) =>
+        h.hostName.toLowerCase().includes(term) ||
+        h.headline.toLowerCase().includes(term) ||
+        h.suburb.toLowerCase().includes(term) ||
+        h.city.toLowerCase().includes(term) ||
+        h.bio.toLowerCase().includes(term)
+    );
+  }
+  if (city) items = items.filter((h) => h.city.toLowerCase() === city.toLowerCase());
+  if (species) {
+    items = items.filter((h) => h.acceptedSpecies.some((sp) => sp.toLowerCase() === species.toLowerCase()));
+  }
+  if (careMode === 'host_home' || careMode === 'owner_home') {
+    items = items.filter((h) => h.careModes.includes(careMode));
+  }
+  if (verifiedOnly === 'true') items = items.filter((h) => h.verified);
+  if (maxDailyRate && !Number.isNaN(Number(maxDailyRate))) {
+    items = items.filter((h) => h.dailyRateUsd <= Number(maxDailyRate));
+  }
+  if (durationDays && !Number.isNaN(Number(durationDays))) {
+    const d = Number(durationDays);
+    items = items.filter((h) => d >= h.minDays && d <= h.maxDays);
+  }
+
+  items.sort((a, b) => Number(b.verified) - Number(a.verified) || b.rating - a.rating || b.completedStays - a.completedStays);
+  return res.json({ items, total: items.length });
+});
+
+app.get('/api/holiday-care/hosts/:slug', (req: Request, res: Response) => {
+  const db = getDb();
+  const host = db.holidayHosts.find((h) => h.slug === req.params.slug || h.id === req.params.slug);
+  if (!host) return res.status(404).json({ error: 'Holiday pet sitter profile not found.', code: 'NOT_FOUND' });
+
+  const reviews = db.holidayBookings
+    .filter((b) => b.hostId === host.id && b.ownerReview)
+    .map((b) => ({
+      id: b.id,
+      ownerName: b.ownerName,
+      petName: b.petName,
+      durationDays: b.durationDays,
+      rating: b.ownerReview!.rating,
+      comment: b.ownerReview!.comment,
+      createdAt: b.ownerReview!.createdAt,
+    }));
+
+  return res.json({ host, reviews });
+});
+
+app.get('/api/holiday-care/my-host', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const host = db.holidayHosts.find((h) => h.userId === req.userId) || null;
+  return res.json({ host });
+});
+
+app.post('/api/holiday-care/hosts', requireAuth, rateLimit('holiday_host_save', 20, 60_000), (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const user = db.users.find((u) => u.id === req.userId);
+  if (!user) return res.status(401).json({ error: 'User not found.' });
+
+  const body = req.body || {};
+  const hostName = String(body.hostName || user.fullName).trim();
+  const headline = String(body.headline || '').trim();
+  const bio = String(body.bio || '').trim();
+  const city = String(body.city || user.city).trim();
+  const suburb = String(body.suburb || user.suburb || 'Central').trim();
+
+  if (hostName.length < 2 || headline.length < 8 || bio.length < 20 || !city || !suburb) {
+    return res.status(422).json({
+      error: 'Please enter a host name, headline, detailed bio (min 20 characters), city, and suburb.',
+      code: 'VALIDATION_ERROR',
+    });
+  }
+
+  const dailyRateUsd = Math.max(3, Math.min(150, Number(body.dailyRateUsd || 12)));
+  const weeklyRateUsd = Math.max(15, Math.min(900, Number(body.weeklyRateUsd || Math.round(dailyRateUsd * 6))));
+  const monthlyRateUsd = Math.max(50, Math.min(3000, Number(body.monthlyRateUsd || Math.round(dailyRateUsd * 22))));
+
+  const allowedSpecies = ['Dog', 'Cat', 'Rabbit', 'Bird', 'Small Pet'];
+  const acceptedSpecies = Array.isArray(body.acceptedSpecies)
+    ? body.acceptedSpecies.filter((s: string) => allowedSpecies.includes(s))
+    : ['Dog', 'Cat'];
+  if (acceptedSpecies.length === 0) acceptedSpecies.push('Dog');
+
+  const allowedSizes: PetSize[] = ['small', 'medium', 'large', 'giant'];
+  const acceptedSizes: PetSize[] = Array.isArray(body.acceptedSizes)
+    ? body.acceptedSizes.filter((s: string): s is PetSize => allowedSizes.includes(s as PetSize))
+    : ['small', 'medium', 'large'];
+  if (acceptedSizes.length === 0) acceptedSizes.push('medium');
+
+  const careModes: HolidayCareMode[] = Array.isArray(body.careModes)
+    ? body.careModes.filter((m: string): m is HolidayCareMode => m === 'host_home' || m === 'owner_home')
+    : ['host_home'];
+  if (careModes.length === 0) careModes.push('host_home');
+
+  const foodPolicy: HolidayHost['foodPolicy'] =
+    body.foodPolicy === 'host_can_supply_extra' || body.foodPolicy === 'both'
+      ? body.foodPolicy
+      : 'owner_provides_food';
+
+  const minDays = Math.max(1, Math.min(30, Number(body.minDays || 1)));
+  const maxDays = Math.max(minDays, Math.min(180, Number(body.maxDays || 60)));
+  const maxPetsAtOnce = Math.max(1, Math.min(6, Number(body.maxPetsAtOnce || 2)));
+  const yearsExperience = Math.max(0, Math.min(50, Number(body.yearsExperience || 2)));
+
+  const existing = db.holidayHosts.find((h) => h.userId === user.id);
+  const defaultImg = acceptedSpecies.includes('Cat') && !acceptedSpecies.includes('Dog') ? IMAGES.gingerCat : IMAGES.golden;
+
+  if (existing) {
+    existing.hostName = hostName;
+    existing.headline = headline;
+    existing.bio = bio;
+    existing.city = city;
+    existing.suburb = suburb;
+    existing.acceptedSpecies = acceptedSpecies;
+    existing.acceptedSizes = acceptedSizes;
+    existing.careModes = careModes;
+    existing.dailyRateUsd = dailyRateUsd;
+    existing.weeklyRateUsd = weeklyRateUsd;
+    existing.monthlyRateUsd = monthlyRateUsd;
+    existing.foodPolicy = foodPolicy;
+    existing.homeFeatures = {
+      fencedYard: Boolean(body.fencedYard),
+      indoorSleeping: Boolean(body.indoorSleeping),
+      noOtherPets: Boolean(body.noOtherPets),
+      worksFromHome: Boolean(body.worksFromHome),
+      ownPetsSummary: String(body.ownPetsSummary || 'No resident pets').trim().slice(0, 140),
+      maxPetsAtOnce,
+    };
+    existing.minDays = minDays;
+    existing.maxDays = maxDays;
+    existing.availableNow = body.availableNow !== undefined ? Boolean(body.availableNow) : true;
+    existing.yearsExperience = yearsExperience;
+    existing.verified = user.verificationStatus === 'verified' || user.idVerified;
+    saveDb(db);
+    return res.json({ host: existing });
+  }
+
+  const newHost: HolidayHost = {
+    id: `hhost_${Date.now()}`,
+    userId: user.id,
+    slug: makeSlug(`${hostName}-${suburb}`),
+    hostName,
+    headline,
+    bio,
+    city,
+    suburb,
+    verified: user.verificationStatus === 'verified' || user.idVerified,
+    foundingMember: user.foundingMember,
+    responseTimeLabel: 'Usually replies within 2 hrs',
+    acceptedSpecies,
+    acceptedSizes,
+    careModes,
+    dailyRateUsd,
+    weeklyRateUsd,
+    monthlyRateUsd,
+    foodPolicy,
+    homeFeatures: {
+      fencedYard: Boolean(body.fencedYard),
+      indoorSleeping: Boolean(body.indoorSleeping),
+      noOtherPets: Boolean(body.noOtherPets),
+      worksFromHome: Boolean(body.worksFromHome),
+      ownPetsSummary: String(body.ownPetsSummary || 'No resident pets').trim().slice(0, 140),
+      maxPetsAtOnce,
+    },
+    minDays,
+    maxDays,
+    availableNow: body.availableNow !== undefined ? Boolean(body.availableNow) : true,
+    yearsExperience,
+    completedStays: 0,
+    rating: 5.0,
+    coverImage: defaultImg,
+    galleryImages: [defaultImg, IMAGES.hero],
+    whatsappNumber: `${user.countryCode}${user.phone}`,
+    phoneNumber: `${user.countryCode}${user.phone}`,
+    createdAt: new Date().toISOString(),
+  };
+
+  db.holidayHosts.unshift(newHost);
+  saveDb(db);
+  return res.status(201).json({ host: newHost });
+});
+
+app.get('/api/holiday-care/bookings', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const uid = req.userId!;
+  const sortDesc = (a: HolidayBooking, b: HolidayBooking) =>
+    new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+
+  const asOwner = db.holidayBookings.filter((b) => b.ownerId === uid).sort(sortDesc);
+  const asHost = db.holidayBookings.filter((b) => b.hostUserId === uid).sort(sortDesc);
+  return res.json({ asOwner, asHost });
+});
+
+app.post('/api/holiday-care/bookings', requireAuth, rateLimit('holiday_booking_create', 20, 60_000), (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const body = req.body || {};
+  const host = db.holidayHosts.find((h) => h.id === body.hostId && h.availableNow);
+  if (!host) return res.status(404).json({ error: 'Selected holiday pet sitter is unavailable.', code: 'NOT_FOUND' });
+  if (host.userId === req.userId) {
+    return res.status(422).json({ error: 'You cannot book your own Holiday Care profile.', code: 'VALIDATION_ERROR' });
+  }
+
+  const checkInDate = String(body.checkInDate || '').trim();
+  const checkOutDate = String(body.checkOutDate || '').trim();
+  const startMs = Date.parse(checkInDate);
+  const endMs = Date.parse(checkOutDate);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    return res.status(422).json({ error: 'Pick-up date must be after drop-off date.', code: 'VALIDATION_ERROR' });
+  }
+  const durationDays = Math.round((endMs - startMs) / (24 * 60 * 60 * 1000));
+  if (durationDays < host.minDays || durationDays > host.maxDays) {
+    return res.status(422).json({
+      error: `This sitter accepts stays between ${host.minDays} and ${host.maxDays} days.`,
+      code: 'VALIDATION_ERROR',
+    });
+  }
+
+  const petName = String(body.petName || '').trim();
+  const petSpecies = String(body.petSpecies || 'Dog').trim();
+  const petBreed = String(body.petBreed || '').trim();
+  const foodDetails = String(body.foodDetails || '').trim();
+  const emergencyContactName = String(body.emergencyContactName || '').trim();
+  const emergencyContactPhone = String(body.emergencyContactPhone || '').trim();
+
+  if (!petName || !petBreed || !foodDetails || !emergencyContactName || !emergencyContactPhone) {
+    return res.status(422).json({
+      error: 'Please fill in your pet’s name, breed, food supply details, and a local emergency contact.',
+      code: 'VALIDATION_ERROR',
+    });
+  }
+
+  const careMode: HolidayCareMode =
+    body.careMode === 'owner_home' && host.careModes.includes('owner_home') ? 'owner_home' : 'host_home';
+
+  const foodArrangement: HolidayFoodArrangement =
+    body.foodArrangement === 'owner_buys_budget' || body.foodArrangement === 'host_supplies_billed'
+      ? body.foodArrangement
+      : 'owner_supplies_all';
+
+  const allowedSizes: PetSize[] = ['small', 'medium', 'large', 'giant'];
+  const petSize: PetSize = allowedSizes.includes(body.petSize) ? body.petSize : 'medium';
+
+  // Authoritative server-side price calculation from host record
+  const quote = computeHolidayStayQuote(host, durationDays);
+  const now = new Date().toISOString();
+
+  const booking: HolidayBooking = {
+    id: `hbk_${Date.now()}`,
+    bookingRef: `PN-HOL-${crypto.randomInt(1000, 9999)}`,
+    hostId: host.id,
+    hostSlug: host.slug,
+    hostUserId: host.userId,
+    hostName: host.hostName,
+    hostCity: host.city,
+    hostSuburb: host.suburb,
+    hostPhoto: host.coverImage,
+    hostPhone: host.phoneNumber,
+    ownerId: req.userId!,
+    ownerName: req.user!.fullName,
+    ownerPhone: `${req.user!.countryCode}${req.user!.phone}`,
+    careMode,
+    petName: petName.slice(0, 60),
+    petSpecies: petSpecies.slice(0, 40),
+    petBreed: petBreed.slice(0, 60),
+    petAgeLabel: String(body.petAgeLabel || 'Adult').trim().slice(0, 40),
+    petSize,
+    vaccinatedConfirmed: Boolean(body.vaccinatedConfirmed),
+    checkInDate,
+    checkOutDate,
+    durationDays,
+    pricingTierApplied: quote.pricingTierApplied,
+    agreedTotalUsd: quote.totalUsd,
+    foodArrangement,
+    foodDetails: foodDetails.slice(0, 400),
+    feedingSchedule: String(body.feedingSchedule || 'Morning and evening meals as labelled').trim().slice(0, 300),
+    careInstructions: String(body.careInstructions || '').trim().slice(0, 600),
+    vetClinicName: String(body.vetClinicName || 'Owner’s regular vet clinic').trim().slice(0, 120),
+    emergencyContactName: emergencyContactName.slice(0, 80),
+    emergencyContactPhone: emergencyContactPhone.slice(0, 30),
+    paymentStatus: 'unpaid',
+    status: 'pending_host',
+    dailyUpdates: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  db.holidayBookings.unshift(booking);
+  db.notifications.unshift({
+    id: `not_${Date.now()}_h`,
+    userId: host.userId,
+    title: `New Holiday Care request for ${booking.petName} (${durationDays} days)`,
+    body: `${req.user!.fullName} requested ${checkInDate} to ${checkOutDate} · Total $${quote.totalUsd} USD (pet food arranged by family).`,
+    link: '/dashboard/holiday-care',
+    category: 'temp_care',
+    read: false,
+    createdAt: now,
+  });
+  saveDb(db);
+  return res.status(201).json({ booking });
+});
+
+app.patch('/api/holiday-care/bookings/:id/status', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const booking = db.holidayBookings.find((b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Holiday Care booking not found.' });
+
+  const isOwner = booking.ownerId === req.userId;
+  const isHost = booking.hostUserId === req.userId;
+  if (!isOwner && !isHost && !req.user!.roles.includes('admin')) {
+    return res.status(403).json({ error: 'You do not have permission to update this booking.' });
+  }
+
+  const { action, rating, reviewComment } = req.body || {};
+  const now = new Date().toISOString();
+
+  if (action === 'accept') {
+    if (!isHost) return res.status(403).json({ error: 'Only the sitter can accept a booking request.' });
+    if (booking.status !== 'pending_host') return res.status(422).json({ error: 'Booking is no longer pending.' });
+    booking.status = 'accepted';
+    db.notifications.unshift({
+      id: `not_${Date.now()}`,
+      userId: booking.ownerId,
+      title: `${booking.hostName} accepted ${booking.petName}’s holiday stay!`,
+      body: `Booking ${booking.bookingRef} confirmed for ${booking.checkInDate} to ${booking.checkOutDate}. Complete payment ahead of drop-off.`,
+      link: '/dashboard/holiday-care',
+      category: 'temp_care',
+      read: false,
+      createdAt: now,
+    });
+  } else if (action === 'decline') {
+    if (!isHost) return res.status(403).json({ error: 'Only the sitter can decline a booking request.' });
+    if (booking.status !== 'pending_host') return res.status(422).json({ error: 'Booking cannot be declined now.' });
+    booking.status = 'declined';
+  } else if (action === 'cancel') {
+    if (!isOwner) return res.status(403).json({ error: 'Only the pet owner can cancel this booking.' });
+    if (!['pending_host', 'accepted'].includes(booking.status)) {
+      return res.status(422).json({ error: 'Active or completed stays cannot be cancelled directly.' });
+    }
+    booking.status = 'cancelled';
+    if (booking.paymentStatus === 'paid') booking.paymentStatus = 'refunded';
+  } else if (action === 'check_in') {
+    if (booking.status !== 'accepted') {
+      return res.status(422).json({ error: 'Booking must be accepted by the sitter before check-in.' });
+    }
+    booking.status = 'active_stay';
+    booking.checkInConfirmedAt = now;
+  } else if (action === 'confirm_return') {
+    if (!isOwner) return res.status(403).json({ error: 'Only the pet’s family can confirm safe return pickup.' });
+    if (booking.status !== 'active_stay') {
+      return res.status(422).json({ error: 'Safe return can only be confirmed for an active stay.' });
+    }
+    booking.status = 'returned';
+    booking.returnedConfirmedAt = now;
+    if (rating && Number(rating) >= 1 && Number(rating) <= 5) {
+      booking.ownerReview = {
+        rating: Math.round(Number(rating)),
+        comment: String(reviewComment || 'Wonderful holiday care—our pet came home happy!').trim().slice(0, 500),
+        createdAt: now,
+      };
+    }
+    const host = db.holidayHosts.find((h) => h.id === booking.hostId);
+    if (host) {
+      host.completedStays += 1;
+      const ratedBookings = db.holidayBookings.filter((b) => b.hostId === host.id && b.ownerReview);
+      if (ratedBookings.length > 0) {
+        const avg = ratedBookings.reduce((sum, b) => sum + b.ownerReview!.rating, 0) / ratedBookings.length;
+        host.rating = Math.round(avg * 10) / 10;
+      }
+    }
+    db.notifications.unshift({
+      id: `not_${Date.now()}`,
+      userId: booking.hostUserId,
+      title: `${booking.petName} safely returned home`,
+      body: `${booking.ownerName} confirmed safe collection for stay ${booking.bookingRef}.`,
+      link: '/dashboard/holiday-care',
+      category: 'temp_care',
+      read: false,
+      createdAt: now,
+    });
+  } else {
+    return res.status(422).json({ error: 'Unknown booking action.' });
+  }
+
+  booking.updatedAt = now;
+  saveDb(db);
+  return res.json({ booking });
+});
+
+app.post('/api/holiday-care/bookings/:id/pay', requireAuth, rateLimit('holiday_pay', 15, 60_000), (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const booking = db.holidayBookings.find((b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Holiday Care booking not found.' });
+  if (booking.ownerId !== req.userId) {
+    return res.status(403).json({ error: 'Only the pet owner can pay for this holiday stay.' });
+  }
+  if (booking.paymentStatus === 'paid') {
+    return res.status(422).json({ error: 'This holiday care stay has already been paid.' });
+  }
+  if (['declined', 'cancelled'].includes(booking.status)) {
+    return res.status(422).json({ error: 'Cannot pay for a declined or cancelled booking.' });
+  }
+
+  const method = String(req.body?.method || 'EcoCash USD').trim().slice(0, 40);
+  const now = new Date().toISOString();
+  const receipt = {
+    id: `pay_${Date.now()}`,
+    receiptNumber: `PN-2026-${crypto.randomInt(10000, 99999)}`,
+    userId: req.userId!,
+    userName: req.user!.fullName,
+    planCode: 'holiday_pet_care',
+    description: `Holiday Pet Care (${booking.durationDays} days) — ${booking.petName} with ${booking.hostName} [${booking.bookingRef}]`,
+    amountUsd: booking.agreedTotalUsd,
+    method,
+    status: 'paid' as const,
+    createdAt: now,
+  };
+
+  booking.paymentStatus = 'paid';
+  booking.paymentMethod = method;
+  booking.receiptNumber = receipt.receiptNumber;
+  booking.updatedAt = now;
+  db.payments.unshift(receipt);
+  db.notifications.unshift({
+    id: `not_${Date.now()}_pay`,
+    userId: booking.hostUserId,
+    title: `Payment received for ${booking.petName} (${booking.bookingRef})`,
+    body: `${booking.ownerName} paid $${booking.agreedTotalUsd} USD via ${method} for ${booking.durationDays} days of holiday care.`,
+    link: '/dashboard/holiday-care',
+    category: 'temp_care',
+    read: false,
+    createdAt: now,
+  });
+  saveDb(db);
+  return res.json({ booking, receipt });
+});
+
+app.post('/api/holiday-care/bookings/:id/updates', requireAuth, (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const booking = db.holidayBookings.find((b) => b.id === req.params.id);
+  if (!booking) return res.status(404).json({ error: 'Holiday Care booking not found.' });
+  if (booking.ownerId !== req.userId && booking.hostUserId !== req.userId) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  const note = String(req.body?.note || '').trim();
+  if (note.length < 4) {
+    return res.status(422).json({ error: 'Enter a short care update note (at least 4 characters).' });
+  }
+  const allowedMoods = ['happy', 'settled', 'playful', 'resting'] as const;
+  const mood = allowedMoods.includes(req.body?.mood) ? req.body.mood : 'happy';
+  const now = new Date().toISOString();
+
+  booking.dailyUpdates.unshift({
+    id: `hdu_${Date.now()}`,
+    authorId: req.userId!,
+    authorName: req.user!.fullName,
+    date: now,
+    mood,
+    ateWell: Boolean(req.body?.ateWell ?? true),
+    walked: Boolean(req.body?.walked ?? true),
+    note: note.slice(0, 500),
+  });
+  booking.updatedAt = now;
+
+  const targetUser = req.userId === booking.hostUserId ? booking.ownerId : booking.hostUserId;
+  db.notifications.unshift({
+    id: `not_${Date.now()}_upd`,
+    userId: targetUser,
+    title: `Daily holiday care update for ${booking.petName}`,
+    body: note.slice(0, 140),
+    link: '/dashboard/holiday-care',
+    category: 'temp_care',
+    read: false,
+    createdAt: now,
+  });
+  saveDb(db);
+  return res.status(201).json({ booking });
 });
 
 // Messaging & Inbox

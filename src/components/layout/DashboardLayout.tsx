@@ -4,6 +4,7 @@ import {
   Bell,
   Bookmark,
   Building2,
+  CalendarDays,
   CreditCard,
   FileCheck,
   FileText,
@@ -42,6 +43,7 @@ const DASH_NAV: DashNavGroup[] = [
       { label: 'Inbox', to: '/dashboard/inbox', icon: Inbox },
       { label: 'Enquiries Tracker', to: '/dashboard/enquiries', icon: MessageSquare },
       { label: 'Adoption Applications', to: '/dashboard/applications', icon: FileCheck },
+      { label: 'Holiday Care', to: '/dashboard/holiday-care', icon: CalendarDays },
     ],
   },
   {

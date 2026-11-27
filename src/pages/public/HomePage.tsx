@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Award,
   Bird,
+  CalendarDays,
   Car,
   Cat,
   CheckCircle2,
@@ -175,11 +176,11 @@ export function HomePage() {
                     </button>
                   </div>
                   <Link
-                    to="/pets?purpose=temporary_care"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#C84A08] hover:underline whitespace-nowrap"
+                    to="/holiday-care"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C84A08] hover:underline whitespace-nowrap"
                   >
-                    <Clock className="h-3.5 w-3.5" />
-                    Need Temporary Care?
+                    <CalendarDays className="h-3.5 w-3.5" />
+                    Going on holiday? Book a pet sitter
                   </Link>
                 </div>
 
@@ -383,6 +384,124 @@ export function HomePage() {
         {/* Graphical Zimbabwe Location & City Hub View */}
         <section aria-label="Explore pets by Zimbabwean city">
           <ZimbabweLocationView mode="explore" activeCity="Harare" />
+        </section>
+
+        {/* Holiday Pet Care Spotlight — Leave Your Pet Safely While You Travel */}
+        <section
+          aria-labelledby="holiday-care-heading"
+          className="rounded-2xl border border-[var(--petnest-border)] bg-white p-6 sm:p-8 lg:p-10 shadow-xs"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#EA580C]">
+                <CalendarDays className="h-4 w-4" />
+                <span>Holiday Pet Care · Days, Weeks, or Full Months</span>
+              </div>
+              <h2
+                id="holiday-care-heading"
+                className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-[#05384B]"
+              >
+                Going on holiday? Leave your pet with a{' '}
+                <span className="text-gradient-brand">verified home sitter.</span>
+              </h2>
+              <p className="mt-3 text-sm sm:text-base leading-relaxed text-[#4F6572]">
+                Whether your family is travelling for a long weekend, 1 to 2 weeks, or an entire month, PetNest
+                connects you with trusted Zimbabwean pet hosts. Simply drop off your dog or cat with their usual
+                food and care notes, pay the sitter transparently in USD, receive daily check-in updates, and pick
+                your companion up happy when you return.
+              </p>
+
+              <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div className="rounded-xl border border-[var(--petnest-border)] bg-[#FAF9F6] p-3.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#05384B]">
+                    <Utensils className="h-4 w-4 text-[#EA580C] shrink-0" />
+                    <span>Bring their usual food</span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#4F6572] leading-relaxed">
+                    Supply your pet’s familiar kibble or meals, or agree on a local food allowance with the host.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--petnest-border)] bg-[#FAF9F6] p-3.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#05384B]">
+                    <Clock className="h-4 w-4 text-[#0A5C75] shrink-0" />
+                    <span>Flexible timeframes</span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#4F6572] leading-relaxed">
+                    Clear daily, weekly, and monthly USD rates — automatic savings on 7+ day and 28+ day stays.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--petnest-border)] bg-[#FAF9F6] p-3.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#05384B]">
+                    <ShieldCheck className="h-4 w-4 text-[#0A5C75] shrink-0" />
+                    <span>Daily peace of mind</span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#4F6572] leading-relaxed">
+                    Printable handover sheet, vet contact on file, daily updates, and safe return confirmation.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <Button asChild variant="brand" size="lg">
+                  <Link to="/holiday-care">
+                    Find a Holiday Sitter
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" size="lg">
+                  <Link to="/dashboard/holiday-care?tab=host-profile">
+                    Become a Verified Sitter
+                  </Link>
+                </Button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5">
+              <div className="rounded-xl border border-[var(--petnest-border)] bg-[#05384B] text-[#FAF9F6] p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#FFB347]">
+                    How a holiday stay works
+                  </p>
+                  <CountryFlag code="ZW" size="xs" />
+                </div>
+                <ol className="space-y-3.5 text-sm">
+                  <li className="flex items-start gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EA580C] font-mono-tabular text-xs font-bold text-white">
+                      1
+                    </span>
+                    <div>
+                      <p className="font-semibold text-white">Pick your dates & verified host</p>
+                      <p className="text-xs text-[#C6DCE4] mt-0.5">
+                        Choose a 3-day trip, 1 week, 2 weeks, or 1+ month in Harare, Bulawayo, Mutare & more.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EA580C] font-mono-tabular text-xs font-bold text-white">
+                      2
+                    </span>
+                    <div>
+                      <p className="font-semibold text-white">Drop off pet + food & pay sitter</p>
+                      <p className="text-xs text-[#C6DCE4] mt-0.5">
+                        Hand over food, feeding instructions, and emergency vet contact, and settle the USD stay fee.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EA580C] font-mono-tabular text-xs font-bold text-white">
+                      3
+                    </span>
+                    <div>
+                      <p className="font-semibold text-white">Receive updates & collect on return</p>
+                      <p className="text-xs text-[#C6DCE4] mt-0.5">
+                        Track daily meal/walk check-ins in your dashboard and confirm safe pickup when you get back.
+                      </p>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+            </div>
+          </div>
         </section>
 
         {/* Shelters with Urgent Adoption Needs */}

@@ -4,11 +4,16 @@ import type {
   AuditLogEntry,
   BreederSummary,
   CMSPage,
+  HolidayBooking,
+  HolidayCareMode,
+  HolidayFoodArrangement,
+  HolidayHost,
   InboxThread,
   NotificationItem,
   PaginatedResponse,
   PaymentRecord,
   PetListing,
+  PetSize,
   PlatformSettings,
   PricingPlan,
   PromoCode,
@@ -467,3 +472,93 @@ export const adminApi = {
     apiFetch<{ ok: boolean; message: string }>('/api/admin/password', { method: 'POST', body: JSON.stringify(body) }),
   getAuditLogs: () => apiFetch<{ items: AuditLogEntry[] }>('/api/admin/audit'),
 };
+
+export const holidayCareApi = {
+  getHosts: (params: URLSearchParams) =>
+    apiFetch<{ items: HolidayHost[]; total: number }>(`/api/holiday-care/hosts?${params.toString()}`),
+
+  getHost: (slug: string) =>
+    apiFetch<{
+      host: HolidayHost;
+      reviews: { id: string; ownerName: string; petName: string; durationDays: number; rating: number; comment: string; createdAt: string }[];
+    }>(`/api/holiday-care/hosts/${encodeURIComponent(slug)}`),
+
+  getMyHostProfile: () => apiFetch<{ host: HolidayHost | null }>('/api/holiday-care/my-host'),
+
+  saveHostProfile: (body: {
+    hostName: string;
+    headline: string;
+    bio: string;
+    city: string;
+    suburb: string;
+    acceptedSpecies: string[];
+    acceptedSizes: PetSize[];
+    careModes: HolidayCareMode[];
+    dailyRateUsd: number;
+    weeklyRateUsd: number;
+    monthlyRateUsd: number;
+    foodPolicy: 'owner_provides_food' | 'host_can_supply_extra' | 'both';
+    fencedYard: boolean;
+    indoorSleeping: boolean;
+    noOtherPets: boolean;
+    worksFromHome: boolean;
+    ownPetsSummary: string;
+    maxPetsAtOnce: number;
+    minDays: number;
+    maxDays: number;
+    availableNow: boolean;
+    yearsExperience: number;
+  }) => apiFetch<{ host: HolidayHost }>('/api/holiday-care/hosts', { method: 'POST', body: JSON.stringify(body) }),
+
+  getMyBookings: () =>
+    apiFetch<{ asOwner: HolidayBooking[]; asHost: HolidayBooking[] }>('/api/holiday-care/bookings'),
+
+  createBooking: (body: {
+    hostId: string;
+    careMode: HolidayCareMode;
+    petName: string;
+    petSpecies: string;
+    petBreed: string;
+    petAgeLabel: string;
+    petSize: PetSize;
+    vaccinatedConfirmed: boolean;
+    checkInDate: string;
+    checkOutDate: string;
+    foodArrangement: HolidayFoodArrangement;
+    foodDetails: string;
+    feedingSchedule: string;
+    careInstructions: string;
+    vetClinicName: string;
+    emergencyContactName: string;
+    emergencyContactPhone: string;
+  }) => apiFetch<{ booking: HolidayBooking }>('/api/holiday-care/bookings', { method: 'POST', body: JSON.stringify(body) }),
+
+  updateBookingStatus: (
+    id: string,
+    body: {
+      action: 'accept' | 'decline' | 'check_in' | 'confirm_return' | 'cancel';
+      rating?: number;
+      reviewComment?: string;
+    }
+  ) =>
+    apiFetch<{ booking: HolidayBooking }>(`/api/holiday-care/bookings/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  payBooking: (id: string, method = 'EcoCash USD') =>
+    apiFetch<{ booking: HolidayBooking; receipt: PaymentRecord }>(
+      `/api/holiday-care/bookings/${encodeURIComponent(id)}/pay`,
+      { method: 'POST', body: JSON.stringify({ method }) }
+    ),
+
+  addDailyUpdate: (
+    id: string,
+    body: { mood: 'happy' | 'settled' | 'playful' | 'resting'; ateWell: boolean; walked: boolean; note: string }
+  ) =>
+    apiFetch<{ booking: HolidayBooking }>(`/api/holiday-care/bookings/${encodeURIComponent(id)}/updates`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};
+
