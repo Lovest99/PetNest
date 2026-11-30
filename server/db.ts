@@ -90,8 +90,13 @@ export interface PetNestDatabase {
   passwordResetTokens: Record<string, { userId: string; expiresAt: number }>;
 }
 
-const DB_DIR = path.resolve(process.cwd(), 'data');
-const DB_FILE = path.join(DB_DIR, 'petnest-db.json');
+const PRIMARY_DB_DIR = path.resolve(process.cwd(), 'data');
+const FALLBACK_DB_DIR = path.resolve('/tmp', 'petnest-data');
+let activeDbDir = PRIMARY_DB_DIR;
+
+function getDbFilePath(dir = activeDbDir): string {
+  return path.join(dir, 'petnest-db.json');
+}
 
 export const IMAGES = {
   hero: '/src/assets/images/hero_petnest_home_1795529313454.jpg',
@@ -2061,45 +2066,49 @@ let cachedDb: PetNestDatabase | null = null;
 
 export function getDb(): PetNestDatabase {
   if (cachedDb) return cachedDb;
-  try {
-    if (fs.existsSync(DB_FILE)) {
-      const raw = fs.readFileSync(DB_FILE, 'utf8');
-      const parsed = JSON.parse(raw) as PetNestDatabase;
-      const savedSettings = (parsed.settings || {}) as Partial<PlatformSettings>;
-      parsed.settings = {
-        listingExpiryDays: 60,
-        gracePeriodDays: 7,
-        trustedAutoPublishEnabled: true,
-        foundingMemberSlotsTotal: 100,
-        foundingMemberSlotsClaimed: 14,
-        requireHealthInfoBeforeSubmit: true,
-        welfareSlaHours: 4,
-        supportEmail: 'support@petnest.co.zw',
-        supportWhatsapp: '+263 77 200 0199',
-        defaultCurrency: 'USD',
-        smsSenderId: 'PetNestZW',
-        emailFromName: 'PetNest Zimbabwe',
-        emailFromAddress: 'hello@petnest.co.zw',
-        paymentProvider: 'paynow_zw',
-        paymentMode: 'sandbox',
-        merchantDisplayName: 'PetNest Zimbabwe (Pvt) Ltd',
-        ...savedSettings,
-      };
-      let migrated = false;
-      if (!Array.isArray(parsed.holidayHosts) || parsed.holidayHosts.length === 0) {
-        parsed.holidayHosts = createSeedHolidayData().holidayHosts;
-        migrated = true;
+  const candidateFiles = [getDbFilePath(PRIMARY_DB_DIR), getDbFilePath(FALLBACK_DB_DIR)];
+  for (const filePath of candidateFiles) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const raw = fs.readFileSync(filePath, 'utf8');
+        const parsed = JSON.parse(raw) as PetNestDatabase;
+        const savedSettings = (parsed.settings || {}) as Partial<PlatformSettings>;
+        parsed.settings = {
+          listingExpiryDays: 60,
+          gracePeriodDays: 7,
+          trustedAutoPublishEnabled: true,
+          foundingMemberSlotsTotal: 100,
+          foundingMemberSlotsClaimed: 14,
+          requireHealthInfoBeforeSubmit: true,
+          welfareSlaHours: 4,
+          supportEmail: 'support@petnest.co.zw',
+          supportWhatsapp: '+263 77 200 0199',
+          defaultCurrency: 'USD',
+          smsSenderId: 'PetNestZW',
+          emailFromName: 'PetNest Zimbabwe',
+          emailFromAddress: 'hello@petnest.co.zw',
+          paymentProvider: 'paynow_zw',
+          paymentMode: 'sandbox',
+          merchantDisplayName: 'PetNest Zimbabwe (Pvt) Ltd',
+          ...savedSettings,
+        };
+        let migrated = false;
+        if (!Array.isArray(parsed.holidayHosts) || parsed.holidayHosts.length === 0) {
+          parsed.holidayHosts = createSeedHolidayData().holidayHosts;
+          migrated = true;
+        }
+        if (!Array.isArray(parsed.holidayBookings)) {
+          parsed.holidayBookings = createSeedHolidayData().holidayBookings;
+          migrated = true;
+        }
+        activeDbDir = path.dirname(filePath);
+        cachedDb = parsed;
+        if (migrated) saveDb(cachedDb);
+        return cachedDb;
       }
-      if (!Array.isArray(parsed.holidayBookings)) {
-        parsed.holidayBookings = createSeedHolidayData().holidayBookings;
-        migrated = true;
-      }
-      cachedDb = parsed;
-      if (migrated) saveDb(cachedDb);
-      return cachedDb;
+    } catch (err) {
+      console.warn(`Could not load database from ${filePath}:`, err);
     }
-  } catch (err) {
-    console.warn('Could not load existing petnest-db.json, recreating seed:', err);
   }
   cachedDb = createSeedDatabase();
   saveDb(cachedDb);
@@ -2108,12 +2117,24 @@ export function getDb(): PetNestDatabase {
 
 export function saveDb(db: PetNestDatabase): void {
   cachedDb = db;
-  if (!fs.existsSync(DB_DIR)) {
-    fs.mkdirSync(DB_DIR, { recursive: true });
+  const payload = JSON.stringify(db, null, 2);
+  const dirsToTry = activeDbDir === PRIMARY_DB_DIR ? [PRIMARY_DB_DIR, FALLBACK_DB_DIR] : [FALLBACK_DB_DIR];
+  for (const dir of dirsToTry) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const targetFile = getDbFilePath(dir);
+      const tmpFile = `${targetFile}.tmp`;
+      fs.writeFileSync(tmpFile, payload, 'utf8');
+      fs.renameSync(tmpFile, targetFile);
+      activeDbDir = dir;
+      return;
+    } catch (err) {
+      console.warn(`Unable to persist database to ${dir}, attempting fallback:`, err);
+    }
   }
-  const tmpFile = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tmpFile, DB_FILE);
+  // Keep in-memory state alive even if container filesystem is read-only
 }
 
 export function stripPrivateUser(u: StoredUser): User {

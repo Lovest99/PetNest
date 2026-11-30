@@ -61,12 +61,12 @@ export function HomePage() {
   const [breed, setBreed] = useState('');
   const [location, setLocation] = useState('');
 
-  const { data: home, isLoading, error, refetch } = useQuery({
+  const { data: home, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['home'],
     queryFn: () => marketplaceApi.getHome(),
   });
 
-  const { data: catalogues } = useQuery({
+  const { data: catalogues, refetch: refetchCatalogues } = useQuery({
     queryKey: ['catalogues'],
     queryFn: () => marketplaceApi.getCatalogues(),
   });
@@ -278,10 +278,17 @@ export function HomePage() {
       </section>
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-16 py-12 lg:py-16">
-        {error && (
+        {error && !home && !isFetching && (
           <ErrorState
-            message="We could not reach the PetNest catalogue right now. Please retry."
-            onRetry={() => refetch()}
+            message={
+              error instanceof Error && error.message
+                ? error.message
+                : 'We could not reach the PetNest catalogue right now. Please retry.'
+            }
+            onRetry={() => {
+              refetch();
+              refetchCatalogues();
+            }}
           />
         )}
 
@@ -339,47 +346,49 @@ export function HomePage() {
         )}
 
         {/* Recently Listed Pets */}
-        <section aria-labelledby="recent-heading">
-          <div className="flex items-end justify-between gap-4 mb-6">
-            <div>
-              <h2 id="recent-heading" className="font-display text-2xl sm:text-3xl font-semibold text-[#05384B]">
-                Recently listed pets
-              </h2>
-              <p className="mt-1 text-sm text-[#4F6572]">
-                Every live listing includes transparent health disclosures and suburb-level location.
-              </p>
+        {(isLoading || (isFetching && !home) || (home?.recentPets && home.recentPets.length > 0)) && (
+          <section aria-labelledby="recent-heading">
+            <div className="flex items-end justify-between gap-4 mb-6">
+              <div>
+                <h2 id="recent-heading" className="font-display text-2xl sm:text-3xl font-semibold text-[#05384B]">
+                  Recently listed pets
+                </h2>
+                <p className="mt-1 text-sm text-[#4F6572]">
+                  Every live listing includes transparent health disclosures and suburb-level location.
+                </p>
+              </div>
+              <Link to="/pets" className="text-sm font-medium text-[#0A5C75] hover:text-[#EA580C] hover:underline inline-flex items-center gap-1 whitespace-nowrap">
+                View full search <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
-            <Link to="/pets" className="text-sm font-medium text-[#0A5C75] hover:text-[#EA580C] hover:underline inline-flex items-center gap-1 whitespace-nowrap">
-              View full search <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
 
-          {isLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {[1, 2, 3].map((n) => (
-                <div key={n} className="space-y-3">
-                  <Skeleton className="aspect-[4/3] w-full" />
-                  <Skeleton className="h-5 w-2/3" />
-                  <Skeleton className="h-4 w-1/2" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            home?.recentPets &&
-            home.recentPets.length > 0 && (
+            {isLoading || (isFetching && !home) ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {home.recentPets.map((pet) => (
-                  <AnimalCard
-                    key={pet.id}
-                    listing={pet}
-                    isSaved={savedIds.includes(pet.id)}
-                    onToggleSave={handleToggleFavourite}
-                  />
+                {[1, 2, 3].map((n) => (
+                  <div key={n} className="space-y-3">
+                    <Skeleton className="aspect-[4/3] w-full" />
+                    <Skeleton className="h-5 w-2/3" />
+                    <Skeleton className="h-4 w-1/2" />
+                  </div>
                 ))}
               </div>
-            )
-          )}
-        </section>
+            ) : (
+              home?.recentPets &&
+              home.recentPets.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {home.recentPets.map((pet) => (
+                    <AnimalCard
+                      key={pet.id}
+                      listing={pet}
+                      isSaved={savedIds.includes(pet.id)}
+                      onToggleSave={handleToggleFavourite}
+                    />
+                  ))}
+                </div>
+              )
+            )}
+          </section>
+        )}
 
         {/* Graphical Zimbabwe Location & City Hub View */}
         <section aria-label="Explore pets by Zimbabwean city">

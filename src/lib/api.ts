@@ -40,38 +40,80 @@ export class ApiError extends Error {
   }
 }
 
+const TRANSIENT_HTTP_STATUSES = new Set([408, 502, 503, 504]);
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = useAppStore.getState().token;
-  const headers = new Headers(options.headers || {});
-  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+  const method = (options.method || 'GET').toUpperCase();
+  const isIdempotent = method === 'GET' || method === 'HEAD';
+  const maxAttempts = isIdempotent ? 3 : 1;
 
-  const res = await fetch(path, { ...options, headers });
-  const text = await res.text();
-  let data: any = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { error: 'Unexpected response format from server.' };
-  }
-
-  if (!res.ok) {
-    if (res.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/admin-login') {
-      // Token expired or invalid
-      useAppStore.getState().clearSession();
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const token = useAppStore.getState().token;
+    const headers = new Headers(options.headers || {});
+    headers.set('Accept', 'application/json');
+    if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
+      headers.set('Content-Type', 'application/json');
     }
-    throw new ApiError(
-      res.status,
-      data?.error || defaultStatusMessage(res.status),
-      data?.code,
-      data?.fieldErrors
-    );
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(path, {
+        ...options,
+        headers,
+        credentials: 'include',
+        cache: isIdempotent ? 'no-store' : options.cache,
+      });
+    } catch {
+      if (attempt < maxAttempts - 1) {
+        await delay(700 * (attempt + 1));
+        continue;
+      }
+      throw new ApiError(0, 'Unable to reach the PetNest server. Please check your connection and try again.', 'NETWORK_ERROR');
+    }
+
+    const text = await res.text();
+    let data: any = {};
+    let parsedJson = true;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      parsedJson = false;
+      data = { error: 'Unexpected response format from server.' };
+    }
+
+    const isRetryableStatus = TRANSIENT_HTTP_STATUSES.has(res.status) || (!parsedJson && text.trim().length > 0);
+    if (isIdempotent && isRetryableStatus && attempt < maxAttempts - 1) {
+      await delay(700 * (attempt + 1));
+      continue;
+    }
+
+    if (!res.ok) {
+      if (res.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/admin-login') {
+        useAppStore.getState().clearSession();
+      }
+      throw new ApiError(
+        res.status,
+        data?.error || defaultStatusMessage(res.status),
+        data?.code,
+        data?.fieldErrors
+      );
+    }
+
+    if (!parsedJson && text.trim().length > 0) {
+      throw new ApiError(502, 'The server is still starting up. Please tap Try again in a moment.', 'INVALID_JSON');
+    }
+
+    return data as T;
   }
-  return data as T;
+
+  throw new ApiError(0, 'Unable to reach the PetNest server. Please try again.', 'NETWORK_ERROR');
 }
 
 function defaultStatusMessage(status: number): string {

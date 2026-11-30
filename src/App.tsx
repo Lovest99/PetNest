@@ -195,8 +195,16 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 20_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
+      retry: (failureCount, err) => {
+        const status = (err as { status?: number } | null)?.status;
+        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          return false;
+        }
+        return failureCount < 3;
+      },
+      retryDelay: (attempt) => Math.min(800 * 2 ** attempt, 4000),
+      refetchOnReconnect: true,
+      refetchOnWindowFocus: (query) => query.state.status === 'error',
     },
   },
 });

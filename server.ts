@@ -35,14 +35,27 @@ dotenv.config();
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
+const distIndexPath = path.resolve(process.cwd(), 'dist', 'index.html');
+const runningUnderTsx =
+  process.execArgv.some((arg) => arg.includes('tsx')) ||
+  process.argv.includes('--port');
+const isProduction =
+  process.env.NODE_ENV === 'production' ||
+  (process.env.NODE_ENV !== 'development' && !runningUnderTsx && fs.existsSync(distIndexPath));
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '6mb' }));
-app.use((_req: Request, res: Response, next: NextFunction) => {
+app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (req.path.startsWith('/api')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
   next();
+});
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true, mode: isProduction ? 'production' : 'development' });
 });
 
 // Attach authenticated user if valid Bearer token is present
@@ -2626,28 +2639,36 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 // ============================================================================
 
 function injectRouteMeta(html: string, reqPath: string): string {
-  const db = getDb();
   let title = 'PetNest Zimbabwe — Where Pets Find Their Home';
   let description =
     'Discover, adopt, buy, rehome, and temporarily foster pets across Zimbabwe with verified breeders, shelters, and pet care providers.';
 
-  if (reqPath.startsWith('/pets/')) {
-    const slug = reqPath.replace('/pets/', '').split('/')[0];
-    const pet = db.listings.find((l) => l.slug === slug && l.status === 'live');
-    if (pet) {
-      title = `${pet.name} (${pet.breed}) in ${pet.suburb}, ${pet.city} | PetNest`;
-      description = pet.summary;
+  try {
+    const db = getDb();
+    if (reqPath.startsWith('/pets/')) {
+      const slug = reqPath.replace('/pets/', '').split('/')[0];
+      const pet = db.listings.find((l) => l.slug === slug && l.status === 'live');
+      if (pet) {
+        title = `${pet.name} (${pet.breed}) in ${pet.suburb}, ${pet.city} | PetNest`;
+        description = pet.summary;
+      }
+    } else if (reqPath === '/pets') {
+      title = 'Browse Pets in Zimbabwe — Adopt, Buy & Rehome | PetNest';
+    } else if (reqPath.startsWith('/holiday-care')) {
+      title = 'Holiday Pet Care & Verified Home Sitters in Zimbabwe | PetNest';
+      description =
+        'Leave your dog or cat safely with a verified Zimbabwean pet host while you travel for a few days, 1–2 weeks, or a full month.';
+    } else if (reqPath.startsWith('/breeders')) {
+      title = 'Verified Breeders Directory in Zimbabwe | PetNest';
+    } else if (reqPath.startsWith('/shelters')) {
+      title = 'Animal Shelters & Rescues in Zimbabwe | PetNest';
+    } else if (reqPath.startsWith('/services')) {
+      title = 'Veterinarians, Grooming & Pet Services in Zimbabwe | PetNest';
+    } else if (reqPath === '/pricing') {
+      title = 'Transparent Pricing & Founding Member Offer | PetNest';
     }
-  } else if (reqPath === '/pets') {
-    title = 'Browse Pets in Zimbabwe — Adopt, Buy & Rehome | PetNest';
-  } else if (reqPath.startsWith('/breeders')) {
-    title = 'Verified Breeders Directory in Zimbabwe | PetNest';
-  } else if (reqPath.startsWith('/shelters')) {
-    title = 'Animal Shelters & Rescues in Zimbabwe | PetNest';
-  } else if (reqPath.startsWith('/services')) {
-    title = 'Veterinarians, Grooming & Pet Services in Zimbabwe | PetNest';
-  } else if (reqPath === '/pricing') {
-    title = 'Transparent Pricing & Founding Member Offer | PetNest';
+  } catch (err) {
+    console.warn('Route meta lookup fallback:', err);
   }
 
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
