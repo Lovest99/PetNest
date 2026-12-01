@@ -5,11 +5,10 @@ import { Award, CheckCircle2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { PetNestLogo } from '@/src/components/brand/PetNestLogo';
 import { PricingCard, SafetyBanner } from '@/src/components/marketplace/MarketplaceCards';
+import { PaynowCheckoutDialog } from '@/src/components/payments/PaynowCheckoutDialog';
 import {
   Button,
   Card,
-  Dialog,
-  DialogContent,
   ErrorState,
   FormField,
   Input,
@@ -18,7 +17,7 @@ import {
   StatusText,
   Textarea,
 } from '@/src/components/ui/primitives';
-import { dashboardApi, marketplaceApi } from '@/src/lib/api';
+import { marketplaceApi } from '@/src/lib/api';
 import { usePageMeta } from '@/src/lib/utils';
 import { useAppStore } from '@/src/store/useAppStore';
 import type { PricingPlan } from '@/src/types/petnest';
@@ -29,31 +28,12 @@ import type { PricingPlan } from '@/src/types/petnest';
 export function PricingPage() {
   usePageMeta('Transparent Pricing & Founding Member Offer | PetNest');
   const navigate = useNavigate();
-  const { user, setUser } = useAppStore();
+  const { user } = useAppStore();
   const [selectedPlan, setSelectedPlan] = useState<PricingPlan | null>(null);
-  const [promoCode, setPromoCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('EcoCash USD');
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['plans'],
     queryFn: () => marketplaceApi.getPlans(),
-  });
-
-  const activateMut = useMutation({
-    mutationFn: () =>
-      dashboardApi.selectPlan({
-        planCode: selectedPlan!.code,
-        promoCode: promoCode.trim() || undefined,
-        paymentMethod,
-      }),
-    onSuccess: (res) => {
-      setUser(res.user);
-      toast.success(`Plan updated to ${res.plan.name}. Receipt ${res.receipt.receiptNumber} issued.`);
-      setSelectedPlan(null);
-      setPromoCode('');
-      navigate('/dashboard/receipts');
-    },
-    onError: (err: any) => toast.error(err?.message || 'Unable to activate plan.'),
   });
 
   return (
@@ -114,41 +94,25 @@ export function PricingPage() {
         </div>
       )}
 
-      <Dialog open={Boolean(selectedPlan)} onOpenChange={(o) => !o && setSelectedPlan(null)}>
-        <DialogContent
-          title={selectedPlan ? `Confirm ${selectedPlan.name}` : 'Confirm plan'}
-          description={selectedPlan ? `${selectedPlan.billingLabel} · ${selectedPlan.validityNote}` : ''}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              activateMut.mutate();
-            }}
-            className="space-y-4"
-          >
-            {selectedPlan && selectedPlan.priceUsd > 0 && (
-              <>
-                <FormField label="Payment method">
-                  <Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-                    <option value="EcoCash USD">EcoCash USD</option>
-                    <option value="InnBucks">InnBucks</option>
-                    <option value="Visa / Mastercard (Paynow)">Visa / Mastercard (Paynow)</option>
-                  </Select>
-                </FormField>
-                <FormField label="Promo code (optional)" hint="Eligible breeders/providers can enter FOUNDING100 for 3 months Pro free.">
-                  <Input value={promoCode} onChange={(e) => setPromoCode(e.target.value)} placeholder="FOUNDING100" />
-                </FormField>
-              </>
-            )}
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setSelectedPlan(null)}>Cancel</Button>
-              <Button type="submit" disabled={activateMut.isPending}>
-                {activateMut.isPending ? 'Processing...' : 'Confirm & issue receipt'}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <PaynowCheckoutDialog
+        target={
+          selectedPlan
+            ? {
+                targetType: 'subscription',
+                targetId: selectedPlan.code,
+                title: selectedPlan.name,
+                subtitle: `${selectedPlan.billingLabel} · ${selectedPlan.validityNote}`,
+                amountUsd: selectedPlan.priceUsd,
+                allowPromoCode: selectedPlan.priceUsd > 0,
+              }
+            : null
+        }
+        onClose={() => setSelectedPlan(null)}
+        onPaid={() => {
+          setSelectedPlan(null);
+          navigate('/dashboard/receipts');
+        }}
+      />
     </div>
   );
 }

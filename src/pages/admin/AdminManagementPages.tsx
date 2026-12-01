@@ -11,7 +11,7 @@ import {
   StatusText,
   Textarea,
 } from '@/src/components/ui/primitives';
-import { adminApi } from '@/src/lib/api';
+import { adminApi, paynowApi } from '@/src/lib/api';
 import { formatDateShort, formatUsd, usePageMeta } from '@/src/lib/utils';
 
 // ============================================================================
@@ -489,6 +489,10 @@ export function AdminSettingsPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const { data: paynowCfg } = useQuery({
+    queryKey: ['paynow-config'],
+    queryFn: () => paynowApi.getConfig(),
+  });
 
   const s = draft || data?.settings;
   const mut = useMutation({
@@ -603,6 +607,28 @@ export function AdminSettingsPage() {
               <Input value={s.merchantDisplayName || ''} onChange={(e) => setDraft({ ...s, merchantDisplayName: e.target.value })} />
             </FormField>
           </div>
+        </div>
+        <div className="rounded-xl border border-[#BCE0EC] bg-[#EAF4F7]/60 p-4 space-y-2 text-xs text-[#244251]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold text-sm text-[#05384B]">Paynow Zimbabwe SDK Connection</p>
+            <StatusText tone={paynowCfg?.configured ? 'emerald' : 'amber'}>
+              {paynowCfg?.configured ? 'Merchant Keys Configured' : 'Awaiting Server Secrets'}
+            </StatusText>
+          </div>
+          <p className="leading-relaxed">
+            Powered by the official <code className="font-mono-tabular">paynow</code> Node.js SDK supporting{' '}
+            <strong>EcoCash Express</strong>, <strong>OneMoney Express</strong>, <strong>InnBucks</strong>, and{' '}
+            <strong>Paynow Web Checkout</strong> with SHA-512 webhook verification at{' '}
+            <code className="font-mono-tabular">/api/paynow/result</code>.
+          </p>
+          {!paynowCfg?.configured && (
+            <p className="text-[#7C2D12] leading-relaxed">
+              To process real Paynow transactions, add <code className="font-mono-tabular">PAYNOW_INTEGRATION_ID</code>{' '}
+              and <code className="font-mono-tabular">PAYNOW_INTEGRATION_KEY</code> (plus optional{' '}
+              <code className="font-mono-tabular">PAYNOW_AUTH_EMAIL</code> for Paynow Test Mode) in your environment{' '}
+              <strong>Settings &rarr; Secrets</strong>. Private merchant keys are never stored in the browser or database.
+            </p>
+          )}
         </div>
         <Button variant="brand" onClick={() => mut.mutate()} disabled={mut.isPending}>
           {mut.isPending ? 'Saving...' : 'Save platform settings'}

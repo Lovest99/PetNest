@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCheck, ExternalLink, Printer, ShieldCheck, Trash2, TrendingUp, Upload } from 'lucide-react';
+import { Bell, CheckCheck, ExternalLink, Printer, RefreshCw, ShieldCheck, Trash2, TrendingUp, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnimalCard, ListingStatusTimeline, PricingCard } from '@/src/components/marketplace/MarketplaceCards';
+import { PaynowCheckoutDialog } from '@/src/components/payments/PaynowCheckoutDialog';
 import {
   Button,
   Card,
@@ -19,10 +20,10 @@ import {
   StatusText,
   Textarea,
 } from '@/src/components/ui/primitives';
-import { dashboardApi } from '@/src/lib/api';
+import { dashboardApi, paynowApi } from '@/src/lib/api';
 import { formatDateShort, formatListingStatus, formatPurposeLabel, formatUsd, usePageMeta } from '@/src/lib/utils';
 import { useAppStore } from '@/src/store/useAppStore';
-import type { PetListing } from '@/src/types/petnest';
+import type { PetListing, PricingPlan } from '@/src/types/petnest';
 
 // ============================================================================
 // MY LISTINGS (/dashboard/listings)
@@ -33,6 +34,7 @@ export function DashboardListingsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [deleteTarget, setDeleteTarget] = useState<PetListing | null>(null);
   const [timelineTarget, setTimelineTarget] = useState<PetListing | null>(null);
+  const [boostTarget, setBoostTarget] = useState<PetListing | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['my-listings'],
@@ -46,15 +48,6 @@ export function DashboardListingsPage() {
       toast.success('Listing deleted.');
       setDeleteTarget(null);
     },
-  });
-
-  const boostMut = useMutation({
-    mutationFn: (id: string) => dashboardApi.boostListing(id),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['my-listings'] });
-      toast.success(`7-day boost activated! Receipt ${res.receipt.receiptNumber} issued.`);
-    },
-    onError: (err: any) => toast.error(err?.message || 'Unable to boost listing.'),
   });
 
   const items = (data?.items || []).filter((l) => (statusFilter === 'all' ? true : l.status === statusFilter));
@@ -129,7 +122,7 @@ export function DashboardListingsPage() {
                     Timeline
                   </Button>
                   {l.status === 'live' && !l.featured && (
-                    <Button size="sm" variant="warm" onClick={() => boostMut.mutate(l.id)} disabled={boostMut.isPending}>
+                    <Button size="sm" variant="warm" onClick={() => setBoostTarget(l)}>
                       <TrendingUp className="h-3.5 w-3.5" />
                       Boost $3
                     </Button>
@@ -166,6 +159,25 @@ export function DashboardListingsPage() {
           {timelineTarget && <ListingStatusTimeline items={timelineTarget.statusTimeline} />}
         </DialogContent>
       </Dialog>
+
+      <PaynowCheckoutDialog
+        target={
+          boostTarget
+            ? {
+                targetType: 'listing_boost',
+                targetId: boostTarget.id,
+                title: `7-Day Listing Boost — ${boostTarget.name}`,
+                subtitle: `${boostTarget.breed} · Priority placement across PetNest Zimbabwe search`,
+                amountUsd: 3,
+              }
+            : null
+        }
+        onClose={() => setBoostTarget(null)}
+        onPaid={() => {
+          setBoostTarget(null);
+          queryClient.invalidateQueries({ queryKey: ['my-listings'] });
+        }}
+      />
     </div>
   );
 }
@@ -527,20 +539,11 @@ export function DashboardSavedSearchesPage() {
 // ============================================================================
 export function DashboardSubscriptionPage() {
   usePageMeta('Subscription & Plans | PetNest');
-  const { setUser } = useAppStore();
   const queryClient = useQueryClient();
   const [promoCode, setPromoCode] = useState('');
+  const [checkoutPlan, setCheckoutPlan] = useState<PricingPlan | null>(null);
 
   const { data, isLoading } = useQuery({ queryKey: ['subscriptions'], queryFn: () => dashboardApi.getSubscriptions() });
-  const selectMut = useMutation({
-    mutationFn: (planCode: string) => dashboardApi.selectPlan({ planCode, promoCode: promoCode || undefined }),
-    onSuccess: (res) => {
-      setUser(res.user);
-      queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
-      toast.success(`Updated to ${res.plan.name}. Receipt ${res.receipt.receiptNumber} issued.`);
-    },
-    onError: (err: any) => toast.error(err?.message || 'Unable to change plan.'),
-  });
 
   return (
     <div className="space-y-6">
@@ -567,19 +570,75 @@ export function DashboardSubscriptionPage() {
               key={p.code}
               plan={p}
               currentPlanCode={data.currentPlan.code}
-              loading={selectMut.isPending}
-              onSelect={(plan) => selectMut.mutate(plan.code)}
+              onSelect={(plan) => setCheckoutPlan(plan)}
             />
           ))}
         </div>
       )}
+
+      <PaynowCheckoutDialog
+        target={
+          checkoutPlan
+            ? {
+                targetType: 'subscription',
+                targetId: checkoutPlan.code,
+                title: checkoutPlan.name,
+                subtitle: `${checkoutPlan.billingLabel} · ${checkoutPlan.validityNote}`,
+                amountUsd: checkoutPlan.priceUsd,
+                allowPromoCode: checkoutPlan.priceUsd > 0,
+                initialPromoCode: promoCode,
+              }
+            : null
+        }
+        onClose={() => setCheckoutPlan(null)}
+        onPaid={() => {
+          setCheckoutPlan(null);
+          queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
+        }}
+      />
     </div>
   );
 }
 
 export function DashboardPaymentsPage({ mode = 'payments' }: { mode?: 'payments' | 'receipts' }) {
   usePageMeta(mode === 'receipts' ? 'Receipts | PetNest' : 'Payments | PetNest');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const { setUser } = useAppStore();
   const { data, isLoading } = useQuery({ queryKey: ['payments'], queryFn: () => dashboardApi.getPayments() });
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
+
+  const checkStatusMut = useMutation({
+    mutationFn: (idOrRef: string) => {
+      setVerifyingId(idOrRef);
+      return paynowApi.checkStatus(idOrRef);
+    },
+    onSuccess: (res) => {
+      if (res.user) setUser(res.user);
+      queryClient.invalidateQueries({ queryKey: ['payments'] });
+      queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
+      queryClient.invalidateQueries({ queryKey: ['holiday-bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['my-listings'] });
+      if (res.paid) {
+        toast.success(`Paynow payment confirmed · Receipt ${res.payment.receiptNumber}`);
+      } else {
+        toast.info(`Paynow status: ${res.gatewayStatus || res.payment.status}`);
+      }
+    },
+    onError: (err: any) => toast.error(err?.message || 'Unable to verify Paynow status right now.'),
+    onSettled: () => setVerifyingId(null),
+  });
+
+  // Automatically verify when redirected back from Paynow Web Checkout (?paynow_ref=...)
+  useEffect(() => {
+    const paynowRef = searchParams.get('paynow_ref');
+    if (paynowRef) {
+      checkStatusMut.mutate(paynowRef);
+      const next = new URLSearchParams(searchParams);
+      next.delete('paynow_ref');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams]);
 
   return (
     <div className="space-y-6">
@@ -588,7 +647,9 @@ export function DashboardPaymentsPage({ mode = 'payments' }: { mode?: 'payments'
           <h1 className="font-display text-3xl font-semibold text-[#05384B]">
             {mode === 'receipts' ? 'Official Receipts' : 'Payment History'}
           </h1>
-          <p className="text-sm text-[#4F6572]">All USD billing records for listings, boosts, verifications, and plans.</p>
+          <p className="text-sm text-[#4F6572]">
+            All USD Paynow Zimbabwe billing records for plans, holiday pet care stays, and listing boosts.
+          </p>
         </div>
         {mode === 'receipts' && (
           <Button variant="outline" size="sm" onClick={() => window.print()}>
@@ -600,7 +661,7 @@ export function DashboardPaymentsPage({ mode = 'payments' }: { mode?: 'payments'
       {isLoading ? (
         <Skeleton className="h-40 w-full" />
       ) : !data || data.items.length === 0 ? (
-        <EmptyState title="No payment records yet" description="Your receipts will appear here whenever you activate a paid plan or listing boost." />
+        <EmptyState title="No payment records yet" description="Your Paynow receipts will appear here whenever you activate a paid plan, holiday stay, or listing boost." />
       ) : (
         <Card className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -617,13 +678,33 @@ export function DashboardPaymentsPage({ mode = 'payments' }: { mode?: 'payments'
             <tbody className="divide-y divide-[#E6ECEE]">
               {data.items.map((p) => (
                 <tr key={p.id}>
-                  <td className="px-4 py-3 font-mono-tabular text-xs font-medium text-[#05384B] whitespace-nowrap">{p.receiptNumber}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <p className="font-mono-tabular text-xs font-medium text-[#05384B]">{p.receiptNumber}</p>
+                    {p.paynowReference && (
+                      <p className="font-mono-tabular text-[11px] text-[#6B818E]">Paynow: {p.paynowReference}</p>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-[#0B2532]">{p.description}</td>
                   <td className="px-4 py-3 text-[#4F6572] whitespace-nowrap">{p.method}</td>
                   <td className="px-4 py-3 font-mono-tabular text-xs text-[#4F6572] whitespace-nowrap">{formatDateShort(p.createdAt)}</td>
                   <td className="px-4 py-3 font-mono-tabular font-semibold text-right text-[#05384B] whitespace-nowrap">{formatUsd(p.amountUsd, '$0')}</td>
-                  <td className="px-4 py-3 text-right">
-                    <StatusText tone={p.status === 'paid' ? 'emerald' : 'amber'}>{p.status}</StatusText>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center justify-end gap-2">
+                      <StatusText tone={p.status === 'paid' ? 'emerald' : p.status === 'failed' || p.status === 'cancelled' ? 'crimson' : 'amber'}>
+                        {p.status}
+                      </StatusText>
+                      {p.status === 'pending' && p.gateway === 'paynow' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={verifyingId === p.id}
+                          onClick={() => checkStatusMut.mutate(p.id)}
+                        >
+                          <RefreshCw className={`h-3 w-3 ${verifyingId === p.id ? 'animate-spin' : ''}`} />
+                          Check
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

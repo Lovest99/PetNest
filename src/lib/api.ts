@@ -12,6 +12,9 @@ import type {
   NotificationItem,
   PaginatedResponse,
   PaymentRecord,
+  PaynowChannel,
+  PaynowGatewayConfig,
+  PaynowInnbucksInfo,
   PetListing,
   PetSize,
   PlatformSettings,
@@ -426,6 +429,48 @@ export const dashboardApi = {
     }),
 
   getPayments: () => apiFetch<{ items: PaymentRecord[] }>('/api/payments'),
+};
+
+export const paynowApi = {
+  getConfig: () => apiFetch<PaynowGatewayConfig>('/api/paynow/config'),
+
+  initiate: (body: {
+    targetType: 'subscription' | 'holiday_booking' | 'listing_boost';
+    targetId: string;
+    channel: PaynowChannel;
+    phone?: string;
+    promoCode?: string;
+  }) =>
+    apiFetch<{
+      payment: PaymentRecord;
+      paidImmediately: boolean;
+      sandboxSimulated: boolean;
+      redirectUrl?: string;
+      instructions?: string;
+      innbucksInfo?: PaynowInnbucksInfo;
+      user?: User;
+    }>('/api/paynow/initiate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  checkStatus: (paymentIdOrRef: string) =>
+    apiFetch<{
+      payment: PaymentRecord;
+      paid: boolean;
+      gatewayStatus: string;
+      message?: string;
+      user?: User;
+    }>(`/api/paynow/status/${encodeURIComponent(paymentIdOrRef)}`),
+
+  sandboxConfirm: (paymentId: string) =>
+    apiFetch<{
+      payment: PaymentRecord;
+      paid: boolean;
+      user?: User;
+    }>(`/api/paynow/sandbox-confirm/${encodeURIComponent(paymentId)}`, {
+      method: 'POST',
+    }),
 };
 
 export const adminApi = {

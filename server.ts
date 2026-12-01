@@ -15,6 +15,16 @@ import {
   type AuthedRequest,
 } from './server/auth.ts';
 import { appendAudit, calcAgeBand, getDb, IMAGES, saveDb, stripPrivateUser } from './server/db.ts';
+import {
+  getPaynowConfig,
+  initiatePaynowCheckout,
+  isPaynowStatusFailed,
+  isPaynowStatusPaid,
+  normalizeZimbabwePhone,
+  pollPaynowTransaction,
+  verifyPaynowWebhookHash,
+  type PaynowChannel,
+} from './server/paynow.ts';
 import type {
   AdoptionApplication,
   BreederSummary,
@@ -24,6 +34,7 @@ import type {
   HolidayHost,
   ListingPurpose,
   ListingStatus,
+  PaymentRecord,
   PetListing,
   PetSize,
   ServiceProviderSummary,
@@ -2207,9 +2218,489 @@ app.post('/api/subscriptions/select', requireAuth, (req: AuthedRequest, res: Res
 
 app.get('/api/payments', requireAuth, (req: AuthedRequest, res: Response) => {
   const db = getDb();
-  const items = db.payments.filter((p) => p.userId === req.userId);
+  const items = db.payments
+    .filter((p) => p.userId === req.userId)
+    .map((p) => stripPaymentSecrets(p));
   return res.json({ items });
 });
+
+// ============================================================================
+// PAYNOW ZIMBABWE GATEWAY ROUTES (Official paynow Node.js SDK)
+// ============================================================================
+
+function stripPaymentSecrets(payment: PaymentRecord): PaymentRecord {
+  const { pollUrl: _pollUrl, ...safe } = payment;
+  return safe;
+}
+
+function formatPaynowMethodLabel(channel: PaynowChannel): string {
+  switch (channel) {
+    case 'ecocash':
+      return 'Paynow · EcoCash Express';
+    case 'onemoney':
+      return 'Paynow · OneMoney Express';
+    case 'innbucks':
+      return 'Paynow · InnBucks';
+    default:
+      return 'Paynow Web (Visa / Mastercard / ZimSwitch / Mobile)';
+  }
+}
+
+function fulfillPaymentRecord(db: ReturnType<typeof getDb>, payment: PaymentRecord): void {
+  if (payment.fulfilled) return;
+  const now = new Date().toISOString();
+
+  if (payment.targetType === 'subscription' && payment.targetId) {
+    const user = db.users.find((u) => u.id === payment.userId);
+    const plan = db.plans.find((p) => p.code === payment.targetId);
+    if (user && plan) {
+      user.planCode = plan.code;
+      if (
+        payment.promoCode &&
+        payment.promoCode.toUpperCase() === 'FOUNDING100' &&
+        (plan.code === 'breeder_pro' || plan.code === 'provider_pro') &&
+        db.settings.foundingMemberSlotsClaimed < db.settings.foundingMemberSlotsTotal &&
+        !user.foundingMember
+      ) {
+        user.foundingMember = true;
+        db.settings.foundingMemberSlotsClaimed += 1;
+      }
+      db.notifications.unshift({
+        id: `not_${Date.now()}_sub`,
+        userId: user.id,
+        title: `${plan.name} activated via Paynow`,
+        body: `Receipt ${payment.receiptNumber} confirmed ($${payment.amountUsd} USD). Your account benefits are now live.`,
+        link: '/dashboard/receipts',
+        category: 'system',
+        read: false,
+        createdAt: now,
+      });
+    }
+  } else if (payment.targetType === 'holiday_booking' && payment.targetId) {
+    const booking = db.holidayBookings.find((b) => b.id === payment.targetId);
+    if (booking) {
+      booking.paymentStatus = 'paid';
+      booking.paymentMethod = payment.method;
+      booking.receiptNumber = payment.receiptNumber;
+      booking.updatedAt = now;
+      db.notifications.unshift({
+        id: `not_${Date.now()}_hol`,
+        userId: booking.hostUserId,
+        title: `Paynow payment confirmed for ${booking.petName} (${booking.bookingRef})`,
+        body: `${booking.ownerName} paid $${booking.agreedTotalUsd} USD via ${payment.method} for ${booking.durationDays} days of holiday care.`,
+        link: '/dashboard/holiday-care',
+        category: 'temp_care',
+        read: false,
+        createdAt: now,
+      });
+    }
+  } else if (payment.targetType === 'listing_boost' && payment.targetId) {
+    const listing = db.listings.find((l) => l.id === payment.targetId);
+    if (listing) {
+      listing.featured = true;
+      listing.boostedUntil = new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString();
+      db.notifications.unshift({
+        id: `not_${Date.now()}_boost`,
+        userId: listing.ownerId,
+        title: `7-Day Listing Boost active for ${listing.name}`,
+        body: `Paynow receipt ${payment.receiptNumber} confirmed ($${payment.amountUsd} USD).`,
+        link: '/dashboard/listings',
+        category: 'listing',
+        read: false,
+        createdAt: now,
+      });
+    }
+  }
+
+  payment.fulfilled = true;
+  payment.updatedAt = now;
+}
+
+app.get('/api/paynow/config', (req: Request, res: Response) => {
+  const db = getDb();
+  const cfg = getPaynowConfig(req);
+  return res.json({
+    configured: cfg.configured,
+    mode: db.settings.paymentMode,
+    provider: db.settings.paymentProvider,
+    supportedChannels: ['ecocash', 'onemoney', 'innbucks', 'web'] as PaynowChannel[],
+    resultEndpoint: '/api/paynow/result',
+  });
+});
+
+app.post('/api/paynow/initiate', requireAuth, rateLimit('paynow_init', 20, 60_000), async (req: AuthedRequest, res: Response) => {
+  const body = req.body || {};
+  const targetType = body.targetType as 'subscription' | 'holiday_booking' | 'listing_boost';
+  const targetId = String(body.targetId || '').trim();
+  const allowedChannels: PaynowChannel[] = ['web', 'ecocash', 'onemoney', 'innbucks'];
+  const channel: PaynowChannel = allowedChannels.includes(body.channel) ? body.channel : 'web';
+  const promoCode = body.promoCode ? String(body.promoCode).trim() : undefined;
+  const rawPhone = body.phone ? String(body.phone).trim() : '';
+
+  if (!['subscription', 'holiday_booking', 'listing_boost'].includes(targetType) || !targetId) {
+    return res.status(422).json({ error: 'Specify a valid payment target and ID.', code: 'VALIDATION_ERROR' });
+  }
+
+  const db = getDb();
+  const user = db.users.find((u) => u.id === req.userId);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+
+  // Compute authoritative USD amount strictly on the server
+  let amountUsd = 0;
+  let planCode = '';
+  let itemLabel = '';
+  let description = '';
+  let foundingApplied = false;
+
+  if (targetType === 'subscription') {
+    const plan = db.plans.find((p) => p.code === targetId);
+    if (!plan) return res.status(404).json({ error: 'Subscription plan not found.' });
+    if (!plan.mvpAvailable) {
+      return res.status(422).json({ error: `${plan.name} is rolling out post-MVP.` });
+    }
+    amountUsd = plan.priceUsd;
+    planCode = plan.code;
+    if (
+      promoCode &&
+      promoCode.toUpperCase() === 'FOUNDING100' &&
+      (plan.code === 'breeder_pro' || plan.code === 'provider_pro') &&
+      db.settings.foundingMemberSlotsClaimed < db.settings.foundingMemberSlotsTotal
+    ) {
+      amountUsd = 0;
+      foundingApplied = true;
+    }
+    itemLabel = plan.name;
+    description = `${plan.name}${foundingApplied ? ' (Founding Member — 3 Months Free)' : ''}`;
+  } else if (targetType === 'holiday_booking') {
+    const booking = db.holidayBookings.find((b) => b.id === targetId);
+    if (!booking) return res.status(404).json({ error: 'Holiday Care booking not found.' });
+    if (booking.ownerId !== req.userId) {
+      return res.status(403).json({ error: 'Only the pet owner can pay for this holiday stay.' });
+    }
+    if (booking.paymentStatus === 'paid') {
+      return res.status(422).json({ error: 'This holiday care stay has already been paid.' });
+    }
+    if (['declined', 'cancelled'].includes(booking.status)) {
+      return res.status(422).json({ error: 'Cannot pay for a declined or cancelled booking.' });
+    }
+    amountUsd = booking.agreedTotalUsd;
+    planCode = 'holiday_pet_care';
+    itemLabel = `Holiday Pet Care — ${booking.petName} (${booking.durationDays}d)`;
+    description = `Holiday Pet Care (${booking.durationDays} days) — ${booking.petName} with ${booking.hostName} [${booking.bookingRef}]`;
+  } else if (targetType === 'listing_boost') {
+    const listing = db.listings.find((l) => l.id === targetId);
+    if (!listing) return res.status(404).json({ error: 'Listing not found.' });
+    if (listing.ownerId !== req.userId) {
+      return res.status(403).json({ error: 'Only the listing owner can boost this pet listing.' });
+    }
+    if (listing.status !== 'live') {
+      return res.status(422).json({ error: 'Only moderation-approved live listings can be boosted.' });
+    }
+    amountUsd = 3;
+    planCode = 'listing_boost';
+    itemLabel = `7-Day Listing Boost — ${listing.name}`;
+    description = `7-Day Listing Boost — ${listing.name} (${listing.breed})`;
+  }
+
+  const now = new Date().toISOString();
+  const receiptNumber = `PN-2026-${crypto.randomInt(10000, 99999)}`;
+  const reference = `PETNEST-${Date.now()}-${crypto.randomInt(100, 999)}`;
+
+  // Zero-dollar plan or Founding Member waiver completes immediately without Paynow
+  if (amountUsd <= 0) {
+    const waivedRecord: PaymentRecord = {
+      id: `pay_${Date.now()}`,
+      receiptNumber,
+      userId: user.id,
+      userName: user.fullName,
+      planCode,
+      description,
+      amountUsd: 0,
+      method: foundingApplied ? 'Waived · Founding Offer' : 'Free Tier',
+      status: 'paid',
+      gateway: 'waived',
+      reference,
+      targetType,
+      targetId,
+      promoCode,
+      fulfilled: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.payments.unshift(waivedRecord);
+    fulfillPaymentRecord(db, waivedRecord);
+    saveDb(db);
+    return res.json({
+      payment: stripPaymentSecrets(waivedRecord),
+      paidImmediately: true,
+      sandboxSimulated: false,
+      user: stripPrivateUser(user),
+    });
+  }
+
+  // Validate mobile number early for Express Mobile channels
+  let normalizedPhone: string | undefined;
+  if (channel !== 'web') {
+    const cleanPhone = normalizeZimbabwePhone(rawPhone);
+    if (!cleanPhone) {
+      return res.status(422).json({
+        error: 'Enter a valid Zimbabwe mobile number (e.g. 0772 123 456 or +263 772 123 456) for Express Checkout.',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    normalizedPhone = cleanPhone;
+  }
+
+  const paynowCfg = getPaynowConfig(req);
+  const methodLabel = formatPaynowMethodLabel(channel);
+
+  if (paynowCfg.configured) {
+    const outcome = await initiatePaynowCheckout({
+      req,
+      reference,
+      itemLabel,
+      amountUsd,
+      customerEmail: user.email,
+      channel,
+      phone: normalizedPhone,
+    });
+
+    if (!outcome.success) {
+      return res.status(502).json({
+        error: outcome.error || 'Paynow could not initialize this payment.',
+        code: 'PAYNOW_INIT_FAILED',
+      });
+    }
+
+    const record: PaymentRecord = {
+      id: `pay_${Date.now()}`,
+      receiptNumber,
+      userId: user.id,
+      userName: user.fullName,
+      planCode,
+      description,
+      amountUsd,
+      method: methodLabel,
+      status: 'pending',
+      gateway: 'paynow',
+      channel,
+      reference,
+      pollUrl: outcome.pollUrl,
+      redirectUrl: outcome.redirectUrl,
+      instructions: outcome.instructions,
+      innbucksInfo: outcome.innbucksInfo,
+      gatewayStatus: outcome.status || 'sent',
+      targetType,
+      targetId,
+      promoCode,
+      fulfilled: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    db.payments.unshift(record);
+    saveDb(db);
+    return res.status(201).json({
+      payment: stripPaymentSecrets(record),
+      paidImmediately: false,
+      sandboxSimulated: false,
+      redirectUrl: outcome.redirectUrl,
+      instructions: outcome.instructions,
+      innbucksInfo: outcome.innbucksInfo,
+    });
+  }
+
+  // Paynow keys are not yet configured in environment secrets
+  if (db.settings.paymentMode === 'live') {
+    return res.status(503).json({
+      error:
+        'Live Paynow payments require PAYNOW_INTEGRATION_ID and PAYNOW_INTEGRATION_KEY to be set in server environment secrets.',
+      code: 'PAYNOW_NOT_CONFIGURED',
+    });
+  }
+
+  // Sandbox preview fallback when merchant credentials are not yet supplied
+  const sandboxInstructions =
+    channel === 'ecocash'
+      ? `Sandbox EcoCash USSD prompt simulated for ${normalizedPhone}. Once PAYNOW_INTEGRATION_ID and PAYNOW_INTEGRATION_KEY are added in Secrets, Paynow will push a real EcoCash PIN prompt to this handset.`
+      : channel === 'onemoney'
+        ? `Sandbox OneMoney USSD prompt simulated for ${normalizedPhone}. Add PAYNOW_INTEGRATION_ID and PAYNOW_INTEGRATION_KEY in Secrets to send live OneMoney prompts.`
+        : channel === 'innbucks'
+          ? `Sandbox InnBucks authorization simulated for ${normalizedPhone}. Add PAYNOW_INTEGRATION_ID and PAYNOW_INTEGRATION_KEY in Secrets for live InnBucks deep links.`
+          : 'Sandbox Paynow Web Checkout ready. Add PAYNOW_INTEGRATION_ID and PAYNOW_INTEGRATION_KEY in Secrets to redirect customers to the live Paynow hosted portal.';
+
+  const sandboxRecord: PaymentRecord = {
+    id: `pay_${Date.now()}`,
+    receiptNumber,
+    userId: user.id,
+    userName: user.fullName,
+    planCode,
+    description,
+    amountUsd,
+    method: `${methodLabel} (Sandbox)`,
+    status: 'pending',
+    gateway: 'sandbox_paynow',
+    channel,
+    reference,
+    instructions: sandboxInstructions,
+    gatewayStatus: 'awaiting_sandbox_confirmation',
+    targetType,
+    targetId,
+    promoCode,
+    fulfilled: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  db.payments.unshift(sandboxRecord);
+  saveDb(db);
+  return res.status(201).json({
+    payment: stripPaymentSecrets(sandboxRecord),
+    paidImmediately: false,
+    sandboxSimulated: true,
+    instructions: sandboxInstructions,
+  });
+});
+
+app.get('/api/paynow/status/:id', requireAuth, rateLimit('paynow_poll', 60, 60_000), async (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const payment = db.payments.find((p) => p.id === req.params.id || p.reference === req.params.id);
+  if (!payment) return res.status(404).json({ error: 'Payment record not found.' });
+  if (payment.userId !== req.userId && !req.user!.roles.includes('admin')) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+
+  if (payment.status === 'paid') {
+    if (!payment.fulfilled) {
+      fulfillPaymentRecord(db, payment);
+      saveDb(db);
+    }
+    const updatedUser = db.users.find((u) => u.id === payment.userId);
+    return res.json({
+      payment: stripPaymentSecrets(payment),
+      paid: true,
+      gatewayStatus: payment.gatewayStatus || 'paid',
+      user: updatedUser ? stripPrivateUser(updatedUser) : undefined,
+    });
+  }
+
+  if (payment.gateway === 'paynow' && payment.pollUrl) {
+    const poll = await pollPaynowTransaction(payment.pollUrl, req);
+    if (!poll.success) {
+      return res.json({
+        payment: stripPaymentSecrets(payment),
+        paid: false,
+        gatewayStatus: payment.gatewayStatus || 'pending',
+        message: poll.error,
+      });
+    }
+
+    payment.gatewayStatus = poll.status;
+    if (poll.paynowReference) payment.paynowReference = poll.paynowReference;
+    payment.updatedAt = new Date().toISOString();
+
+    if (poll.paid) {
+      payment.status = 'paid';
+      fulfillPaymentRecord(db, payment);
+    } else if (isPaynowStatusFailed(poll.status)) {
+      payment.status = poll.status.toLowerCase() === 'cancelled' ? 'cancelled' : 'failed';
+    }
+    saveDb(db);
+
+    const updatedUser = db.users.find((u) => u.id === payment.userId);
+    return res.json({
+      payment: stripPaymentSecrets(payment),
+      paid: payment.status === 'paid',
+      gatewayStatus: payment.gatewayStatus,
+      user: updatedUser ? stripPrivateUser(updatedUser) : undefined,
+    });
+  }
+
+  return res.json({
+    payment: stripPaymentSecrets(payment),
+    paid: false,
+    gatewayStatus: payment.gatewayStatus || payment.status,
+  });
+});
+
+app.post('/api/paynow/sandbox-confirm/:id', requireAuth, rateLimit('paynow_sandbox', 20, 60_000), (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const cfg = getPaynowConfig(req);
+  if (cfg.configured || db.settings.paymentMode !== 'sandbox') {
+    return res.status(403).json({
+      error: 'Sandbox confirmation is disabled when live Paynow credentials or live mode are active.',
+    });
+  }
+
+  const payment = db.payments.find((p) => p.id === req.params.id);
+  if (!payment) return res.status(404).json({ error: 'Payment record not found.' });
+  if (payment.userId !== req.userId) return res.status(403).json({ error: 'Forbidden.' });
+  if (payment.gateway !== 'sandbox_paynow') {
+    return res.status(422).json({ error: 'Only pending sandbox Paynow transactions can be simulated.' });
+  }
+
+  payment.status = 'paid';
+  payment.gatewayStatus = 'Paid (Sandbox)';
+  payment.paynowReference = `PN-SBX-${crypto.randomInt(100000, 999999)}`;
+  payment.updatedAt = new Date().toISOString();
+  fulfillPaymentRecord(db, payment);
+  saveDb(db);
+
+  const updatedUser = db.users.find((u) => u.id === payment.userId);
+  return res.json({
+    payment: stripPaymentSecrets(payment),
+    paid: true,
+    user: updatedUser ? stripPrivateUser(updatedUser) : undefined,
+  });
+});
+
+// Official Paynow server-to-server resultUrl webhook (application/x-www-form-urlencoded)
+app.post(
+  '/api/paynow/result',
+  rateLimit('paynow_webhook', 120, 60_000),
+  express.urlencoded({ extended: false }),
+  (req: Request, res: Response) => {
+    const cfg = getPaynowConfig(req);
+    if (!cfg.configured) {
+      return res.status(503).type('text/plain').send('Paynow not configured');
+    }
+
+    const payload = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    if (!verifyPaynowWebhookHash(payload, cfg.integrationKey)) {
+      return res.status(403).type('text/plain').send('Invalid Paynow signature hash');
+    }
+
+    const reference = String(payload.reference || '').trim();
+    const paynowReference = String(payload.paynowreference || '').trim();
+    const statusText = String(payload.status || '').trim();
+    const paidAmount = Number(payload.amount);
+
+    const db = getDb();
+    const payment = db.payments.find((p) => p.reference === reference);
+    if (!payment) {
+      return res.status(200).type('text/plain').send('OK');
+    }
+
+    payment.gatewayStatus = statusText || payment.gatewayStatus;
+    if (paynowReference) payment.paynowReference = paynowReference;
+    payment.updatedAt = new Date().toISOString();
+
+    if (isPaynowStatusPaid(statusText)) {
+      // Ensure Paynow settled amount matches expected authoritative amount (tolerance $0.01)
+      if (!Number.isNaN(paidAmount) && Math.abs(paidAmount - payment.amountUsd) <= 0.01) {
+        payment.status = 'paid';
+        fulfillPaymentRecord(db, payment);
+      }
+    } else if (isPaynowStatusFailed(statusText)) {
+      if (payment.status !== 'paid') {
+        payment.status = statusText.toLowerCase() === 'cancelled' ? 'cancelled' : 'failed';
+      }
+    }
+
+    saveDb(db);
+    return res.status(200).type('text/plain').send('OK');
+  }
+);
 
 // ============================================================================
 // ADMIN & MODERATION ROUTES
@@ -2389,7 +2880,7 @@ app.get('/api/admin/messages', requireAdmin, (_req: AuthedRequest, res: Response
 
 app.get('/api/admin/payments', requireAdmin, (_req: AuthedRequest, res: Response) => {
   const db = getDb();
-  return res.json({ items: db.payments });
+  return res.json({ items: db.payments.map((p) => stripPaymentSecrets(p)) });
 });
 
 app.get('/api/admin/plans', requireAdmin, (_req: AuthedRequest, res: Response) => {

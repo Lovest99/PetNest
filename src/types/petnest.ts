@@ -351,6 +351,15 @@ export interface VerificationSubmission {
   reviewedBy?: string;
 }
 
+export type PaynowChannel = 'web' | 'ecocash' | 'onemoney' | 'innbucks';
+
+export interface PaynowInnbucksInfo {
+  authorizationcode: string;
+  deep_link_url: string;
+  qr_code: string;
+  expires_at?: string;
+}
+
 export interface PaymentRecord {
   id: string;
   receiptNumber: string;
@@ -360,8 +369,30 @@ export interface PaymentRecord {
   description: string;
   amountUsd: number;
   method: string;
-  status: 'paid' | 'pending' | 'refunded';
+  status: 'paid' | 'pending' | 'failed' | 'cancelled' | 'refunded';
+  gateway?: 'paynow' | 'sandbox_paynow' | 'waived';
+  channel?: PaynowChannel;
+  reference?: string;
+  paynowReference?: string;
+  pollUrl?: string;
+  redirectUrl?: string;
+  instructions?: string;
+  innbucksInfo?: PaynowInnbucksInfo;
+  gatewayStatus?: string;
+  targetType?: 'subscription' | 'holiday_booking' | 'listing_boost';
+  targetId?: string;
+  promoCode?: string;
+  fulfilled?: boolean;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PaynowGatewayConfig {
+  configured: boolean;
+  mode: 'sandbox' | 'live';
+  provider: 'paynow_zw' | 'ecocash_direct' | 'stripe';
+  supportedChannels: PaynowChannel[];
+  resultEndpoint: string;
 }
 
 export interface NotificationItem {

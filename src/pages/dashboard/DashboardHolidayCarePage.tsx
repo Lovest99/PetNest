@@ -15,6 +15,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { PaynowCheckoutDialog } from '@/src/components/payments/PaynowCheckoutDialog';
 import {
   Button,
   Card,
@@ -784,49 +785,25 @@ export function DashboardHolidayCarePage() {
         </Card>
       )}
 
-      {/* PAYMENT DIALOG */}
-      <Dialog open={Boolean(payBooking)} onOpenChange={(o) => !o && setPayBooking(null)}>
-        <DialogContent
-          title={payBooking ? `Pay for ${payBooking.petName}’s Holiday Stay` : 'Pay for Holiday Stay'}
-          description="Transparent USD payment recorded directly to your PetNest Receipts."
-        >
-          {payBooking && (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-[#BCE0EC] bg-[#EAF4F7]/70 p-4 text-sm space-y-1">
-                <p className="font-semibold text-[#05384B]">
-                  {payBooking.durationDays} days with {payBooking.hostName}
-                </p>
-                <p className="text-xs text-[#4F6572]">
-                  {payBooking.checkInDate} → {payBooking.checkOutDate} · Ref {payBooking.bookingRef}
-                </p>
-                <p className="pt-1 font-mono-tabular text-xl font-semibold text-[#05384B]">
-                  ${payBooking.agreedTotalUsd} USD
-                </p>
-              </div>
-              <FormField label="Payment method">
-                <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
-                  <option value="EcoCash USD">EcoCash USD</option>
-                  <option value="Paynow Zimbabwe">Paynow Zimbabwe</option>
-                  <option value="InnBucks USD">InnBucks USD</option>
-                  <option value="Visa / Mastercard">Visa / Mastercard</option>
-                </Select>
-              </FormField>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setPayBooking(null)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="brand"
-                  disabled={payMut.isPending}
-                  onClick={() => payMut.mutate({ id: payBooking.id, method: payMethod })}
-                >
-                  {payMut.isPending ? 'Processing...' : `Confirm $${payBooking.agreedTotalUsd} USD Payment`}
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {/* PAYNOW ZIMBABWE PAYMENT DIALOG */}
+      <PaynowCheckoutDialog
+        target={
+          payBooking
+            ? {
+                targetType: 'holiday_booking',
+                targetId: payBooking.id,
+                title: `${payBooking.petName}’s Holiday Stay (${payBooking.durationDays} days)`,
+                subtitle: `With ${payBooking.hostName} · ${payBooking.checkInDate} → ${payBooking.checkOutDate} · Ref ${payBooking.bookingRef}`,
+                amountUsd: payBooking.agreedTotalUsd,
+              }
+            : null
+        }
+        onClose={() => setPayBooking(null)}
+        onPaid={() => {
+          setPayBooking(null);
+          queryClient.invalidateQueries({ queryKey: ['holiday-bookings'] });
+        }}
+      />
 
       {/* DAILY CARE CHECK-IN DIALOG */}
       <Dialog open={Boolean(updateBooking)} onOpenChange={(o) => !o && setUpdateBooking(null)}>
